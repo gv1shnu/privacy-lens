@@ -18,9 +18,19 @@ WORKDIR /app
 COPY package.json package-lock.json .puppeteerrc.cjs ./
 RUN npm ci --omit=dev && npx puppeteer browsers install chrome
 
+# Optional extra engines for the browser menu, for example:
+#   docker build --build-arg PLAYWRIGHT_BROWSERS="firefox webkit" .
+# They need more disk and memory than small free plans offer.
+ARG PLAYWRIGHT_BROWSERS=""
+ENV PLAYWRIGHT_BROWSERS_PATH=/app/.cache/ms-playwright
+RUN if [ -n "$PLAYWRIGHT_BROWSERS" ]; then npx playwright install --with-deps $PLAYWRIGHT_BROWSERS; fi
+
 COPY . .
 
-ENV NODE_ENV=production
+# Most container hosts do not allow Chromium's own sandbox, so the server runs
+# as an ordinary user and the container is the boundary.
+ENV NODE_ENV=production CHROMIUM_SANDBOX=0
+USER node
 # PORT is provided by the platform; the server falls back to 3000 locally.
 EXPOSE 3000
 CMD ["npm", "start"]
