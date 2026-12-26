@@ -71,7 +71,7 @@ export function fakeKaggle({ exists = false, version = 0 } = {}) {
     }
     if (args[1] === "metadata") {
       const folder = args[args.indexOf("-p") + 1], file = join(folder, "dataset-metadata.json");
-      if (!args.includes("--update")) return writeFileSync(file, JSON.stringify({ info: { datasetId: 1, ...(state.isPrivate ? { isPrivate: true } : {}) } }));
+      if (!args.includes("--update")) return writeFileSync(file, JSON.stringify({ info: { datasetId: 1, licenses: [{ name: "Licence, in full" }], ...(state.isPrivate ? { isPrivate: true } : {}) } }));
       const sent = JSON.parse(readFileSync(file, "utf8"));
       state.isPrivate = sent.isPrivate || false; // what the real program does
       state.details.push({ ...sent, cover: existsSync(join(folder, "dataset-cover-image.png")) });

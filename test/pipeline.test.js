@@ -294,6 +294,7 @@ test("page details are sent after an upload and never change who can see the dat
   await oneDay(db, config, { kaggle, publish: true, create: true, dir });
   const [sent] = kaggle.state.details;
   assert.deepEqual([sent.isPrivate, sent.cover, sent.expectedUpdateFrequency], [true, true, "daily"]);
+  assert.deepEqual(sent.licenses, [{ name: "Licence, in full" }]);
   assert.equal(sent.resources.length, 9);
   for (const r of sent.resources) assert.ok(r.description && (r.schema?.fields ?? []).every((f) => f.description), r.path);
   kaggle.state.isPrivate = false;
@@ -303,6 +304,10 @@ test("page details are sent after an upload and never change who can see the dat
   const unclear = (args) => (args.includes("--update") ? kaggle.run(args) : writeFileSync(join(args.at(-1), "dataset-metadata.json"), "{}"));
   await assert.rejects(updateDetails(config, { dir, kaggle: async (a) => unclear(a), env: LIVE }), /did not say/);
   assert.equal(kaggle.state.details.length, 2);
+  kaggle.state.isPrivate = true;
+  const id = `someone/${config.kaggle.slug}`;
+  assert.equal((await releaseDataset(config, { dir, confirm: id, kaggle: kaggle.run, env: { KAGGLE_RELEASE_PUBLIC: "true" } })).status, "public");
+  assert.equal(kaggle.state.isPrivate, false);
 }));
 test("error text is cleaned of credentials", () => {
   const env = { DATABASE_URL: "postgres://u:p@h/db", KAGGLE_API_TOKEN: "secret-token" };

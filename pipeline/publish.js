@@ -93,11 +93,13 @@ async function remoteDetails(kaggle, dataset) {
   }
 }
 
-async function sendDetails(kaggle, dataset, dir, extra, cover) {
-  const metadata = JSON.parse(readFileSync(join(dir, "dataset-metadata.json"), "utf8"));
+async function sendDetails(kaggle, dataset, dir, now, { isPrivate, cover = false }) {
+  const metadata = { ...JSON.parse(readFileSync(join(dir, "dataset-metadata.json"), "utf8")), isPrivate };
+  // An update replaces these, and accepts a licence only by the name Kaggle itself uses for it.
+  for (const key of ["licenses", "collaborators"]) if (now[key]?.length) metadata[key] = now[key];
   const temp = mkdtempSync(join(tmpdir(), "pl-details-"));
   try {
-    writeFileSync(join(temp, "dataset-metadata.json"), JSON.stringify({ ...metadata, ...extra }));
+    writeFileSync(join(temp, "dataset-metadata.json"), JSON.stringify(metadata));
     // The CLI uploads an image with this name when it is next to the metadata.
     if (cover) copyFileSync(COVER_IMAGE, join(temp, "dataset-cover-image.png"));
     await kaggle(["datasets", "metadata", dataset, "--update", "-p", temp]);
@@ -118,7 +120,7 @@ export async function updateDetails(config, { cover = false, dir = EXPORT_DIR, k
   // Kaggle leaves out isPrivate when it is false, so check that this is a real answer.
   if (!now.datasetId || ![true, false, undefined].includes(now.isPrivate)) throw new Error("Kaggle did not say whether the dataset is private. Nothing was changed.");
   const isPrivate = now.isPrivate === true;
-  await sendDetails(kaggle, dataset, dir, { isPrivate, ...(now.collaborators ? { collaborators: now.collaborators } : {}) }, cover);
+  await sendDetails(kaggle, dataset, dir, now, { isPrivate, cover });
   return { status: "details_updated", dataset, visibility: isPrivate ? "private" : "public" };
 }
 
@@ -185,6 +187,6 @@ export async function releaseDataset(config, { confirm, dir = EXPORT_DIR, kaggle
   if (env.KAGGLE_RELEASE_PUBLIC !== "true" || confirm !== dataset) {
     throw new Error(`To make the dataset public, set KAGGLE_RELEASE_PUBLIC=true and pass --confirm ${dataset}`);
   }
-  await sendDetails(kaggle, dataset, dir, { isPrivate: false }, false);
+  await sendDetails(kaggle, dataset, dir, await remoteDetails(kaggle, dataset), { isPrivate: false });
   return { status: "public", dataset };
 }
