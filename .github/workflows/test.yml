@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: All tests, with every browser required
+        run: npm test
+        env:
+          REQUIRE_BROWSERS: chromium,firefox,webkit
+      - name: Pipeline tests on PostgreSQL
+        run: node --test test/pipeline.test.js
+        env:
+          TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
