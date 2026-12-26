@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "browser-signal",
+  "title": "browser_signals.csv",
+  "description": "One row per watched browser API called during a visit, by frame type and calling script host.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "signal_id",
+    "scan_id",
+    "signal_type",
+    "evidence_source",
+    "caller_host",
+    "interpretation"
+  ],
+  "properties": {
+    "signal_id": {
+      "type": "string",
+      "description": "Identifier of the signal.",
+      "pattern": "^sig_[0-9a-f]{20}$"
+    },
+    "scan_id": {
+      "type": "string",
+      "description": "Joins to website_scans.csv.",
+      "pattern": "^scan_[0-9a-f]{20}$"
+    },
+    "signal_type": {
+      "type": "string",
+      "description": "The browser API that was called.",
+      "enum": [
+        "canvas_export",
+        "canvas_readback",
+        "webgl_parameter_read",
+        "audio_processing",
+        "cpu_cores_read",
+        "device_memory_read",
+        "platform_read",
+        "plugins_read",
+        "languages_read",
+        "screen_size_read",
+        "color_depth_read",
+        "battery_read",
+        "permission_query",
+        "geolocation_request",
+        "webrtc_data_channel"
+      ]
+    },
+    "evidence_source": {
+      "type": "string",
+      "description": "Whether the call came from the main page or an embedded frame.",
+      "enum": [
+        "main_frame",
+        "embedded_frame"
+      ]
+    },
+    "caller_host": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Host of the script that made the call. Null if the browser did not say.",
+      "pattern": "^\\[?[a-z0-9._:-]+\\]?$",
+      "maxLength": 253
+    },
+    "interpretation": {
+      "type": "string",
+      "description": "What the call can mean. A single call does not establish fingerprinting."
+    }
+  }
+}

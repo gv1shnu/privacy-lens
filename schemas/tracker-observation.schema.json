@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tracker-observation",
+  "title": "tracker_observations.csv",
+  "description": "One row per provider rule and host that responded during a visit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "observation_id",
+    "scan_id",
+    "provider",
+    "category",
+    "is_tracking_category",
+    "observed_host",
+    "matched_rule",
+    "rule_version",
+    "evidence_type"
+  ],
+  "properties": {
+    "observation_id": {
+      "type": "string",
+      "description": "Identifier of the observation.",
+      "pattern": "^obs_[0-9a-f]{20}$"
+    },
+    "scan_id": {
+      "type": "string",
+      "description": "Joins to website_scans.csv.",
+      "pattern": "^scan_[0-9a-f]{20}$"
+    },
+    "provider": {
+      "type": "string",
+      "description": "Company that operates the endpoint, from the rule database."
+    },
+    "category": {
+      "type": "string",
+      "description": "Typical purpose of the endpoint. It does not prove how this site used it."
+    },
+    "is_tracking_category": {
+      "type": "boolean",
+      "description": "Whether the category is counted in known_tracker_count."
+    },
+    "observed_host": {
+      "type": "string",
+      "description": "Host that responded. Long codes in subdomains are replaced with 'redacted'.",
+      "pattern": "^\\[?[a-z0-9._:-]+\\]?$",
+      "maxLength": 253
+    },
+    "matched_rule": {
+      "type": "string",
+      "description": "Rule that matched: a host, optionally with a path."
+    },
+    "rule_version": {
+      "type": "string",
+      "description": "Version of the rule database."
+    },
+    "evidence_type": {
+      "type": "string",
+      "description": "What was observed.",
+      "enum": [
+        "network_response"
+      ]
+    }
+  }
+}

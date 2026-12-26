@@ -1,0 +1,5 @@
+# Domains the pipeline must never visit, one per line.
+# "example.com" excludes that site and its subdomains. ".gov" excludes a whole suffix.
+# To exclude a site and also cancel its queued visits, use:
+#   npm run pipeline -- exclude example.com
+.mil

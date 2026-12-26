@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "website-scan",
+  "title": "website_scans.csv",
+  "description": "One row per browser visit to one website.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scan_id",
+    "site_id",
+    "domain",
+    "requested_url_redacted",
+    "final_domain",
+    "browser",
+    "browser_version",
+    "cookie_policy",
+    "scanned_at",
+    "scan_status",
+    "http_status",
+    "consent_state",
+    "visit_kind",
+    "source",
+    "source_list_id",
+    "source_rank",
+    "rank_band",
+    "known_tracker_count",
+    "other_third_party_host_count",
+    "cookie_count",
+    "third_party_cookie_count",
+    "browser_signal_count",
+    "form_category_count",
+    "unsupported_signals",
+    "privacy_score",
+    "score_version",
+    "scanner_version",
+    "duration_ms",
+    "attempt_count",
+    "error_code"
+  ],
+  "properties": {
+    "scan_id": {
+      "type": "string",
+      "description": "Identifier of the visit.",
+      "pattern": "^scan_[0-9a-f]{20}$"
+    },
+    "site_id": {
+      "type": "string",
+      "description": "The website visited. Joins to sites.csv.",
+      "pattern": "^site_[0-9a-f]{20}$"
+    },
+    "domain": {
+      "type": "string",
+      "description": "Registrable domain that was selected.",
+      "pattern": "^\\[?[a-z0-9._:-]+\\]?$",
+      "maxLength": 253
+    },
+    "requested_url_redacted": {
+      "type": "string",
+      "description": "Address opened, reduced to scheme and host.",
+      "pattern": "^https?://[^/?#]+/$"
+    },
+    "final_domain": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Host of the page after redirects. Null if no page loaded.",
+      "pattern": "^\\[?[a-z0-9._:-]+\\]?$",
+      "maxLength": 253
+    },
+    "browser": {
+      "type": "string",
+      "description": "Browser engine used.",
+      "enum": [
+        "chromium",
+        "firefox",
+        "webkit"
+      ]
+    },
+    "browser_version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Engine version. Null if the browser never started."
+    },
+    "cookie_policy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Cookie rules in force. They differ by engine and limit which cookies can be seen."
+    },
+    "scanned_at": {
+      "type": "string",
+      "description": "Start of the visit, in UTC.",
+      "format": "date-time"
+    },
+    "scan_status": {
+      "type": "string",
+      "description": "complete, partial (findings are a lower bound), blocked, failed or unsupported.",
+      "enum": [
+        "complete",
+        "partial",
+        "blocked",
+        "failed",
+        "unsupported"
+      ]
+    },
+    "http_status": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "HTTP status of the page. Null if no response arrived.",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "consent_state": {
+      "type": "string",
+      "description": "The scanner never accepts or rejects a consent banner.",
+      "enum": [
+        "not_interacted"
+      ]
+    },
+    "visit_kind": {
+      "type": "string",
+      "description": "Why the site was visited: new discovery, scheduled revisit, weekly reference site or manual trial.",
+      "enum": [
+        "discovery",
+        "revisit",
+        "reference",
+        "manual"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "description": "How the site entered the project.",
+      "enum": [
+        "tranco",
+        "reference",
+        "manual"
+      ]
+    },
+    "source_list_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Tranco list the site was sampled from. Null for other sources."
+    },
+    "source_rank": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Rank in the source list. Null unless its release is enabled, see the methodology.",
+      "minimum": 1
+    },
+    "rank_band": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Sampling band the site was drawn from. Null for other sources."
+    },
+    "known_tracker_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Distinct companies whose advertising, analytics, session replay, marketing or A/B testing endpoints responded. Null if not measured.",
+      "minimum": 0
+    },
+    "other_third_party_host_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Third-party hosts that responded and matched no provider rule. Null if not measured.",
+      "minimum": 0
+    },
+    "cookie_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Cookies in the browser at the end of the visit. Null if not measured.",
+      "minimum": 0
+    },
+    "third_party_cookie_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Cookies whose registrable domain differs from the page's. Null if not measured.",
+      "minimum": 0
+    },
+    "browser_signal_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Rows in browser_signals.csv for this visit. Null if not measured.",
+      "minimum": 0
+    },
+    "form_category_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Distinct categories of visible form field. Null if not measured.",
+      "minimum": 0
+    },
+    "unsupported_signals": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Watched browser features this engine did not offer, separated by semicolons. 'none' means all were available. Null if not measured."
+    },
+    "privacy_score": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Heuristic from 0 to 100, for complete visits only. See score_version and the methodology.",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "score_version": {
+      "type": "string",
+      "description": "Version of the score formula."
+    },
+    "scanner_version": {
+      "type": "string",
+      "description": "Version of the scanner."
+    },
+    "duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Length of the visit in milliseconds.",
+      "minimum": 0
+    },
+    "attempt_count": {
+      "type": "integer",
+      "description": "Attempts made. Only the last one is recorded.",
+      "minimum": 1
+    },
+    "error_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why the visit was not complete. Null for complete visits.",
+      "enum": [
+        "access_denied",
+        "authentication_required",
+        "browser_error",
+        "browser_unavailable",
+        "byte_limit",
+        "challenge_page",
+        "challenge_suspected",
+        "collection_incomplete",
+        "connection_error",
+        "connection_limit",
+        "dns_error",
+        "http_error",
+        "legally_unavailable",
+        "navigation_error",
+        "navigation_timeout",
+        "not_html",
+        "prohibited_address",
+        "prohibited_port",
+        "rate_limited",
+        "tls_error",
+        "unsupported_url",
+        null
+      ]
+    }
+  }
+}

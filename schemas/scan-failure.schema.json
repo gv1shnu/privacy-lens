@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scan-failure",
+  "title": "scan_failures.csv",
+  "description": "One row per visit that was not complete.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scan_id",
+    "domain",
+    "browser",
+    "scanned_at",
+    "scan_status",
+    "error_code",
+    "reason"
+  ],
+  "properties": {
+    "scan_id": {
+      "type": "string",
+      "description": "Joins to website_scans.csv.",
+      "pattern": "^scan_[0-9a-f]{20}$"
+    },
+    "domain": {
+      "type": "string",
+      "description": "Registrable domain.",
+      "pattern": "^\\[?[a-z0-9._:-]+\\]?$",
+      "maxLength": 253
+    },
+    "browser": {
+      "type": "string",
+      "description": "Browser engine used.",
+      "enum": [
+        "chromium",
+        "firefox",
+        "webkit"
+      ]
+    },
+    "scanned_at": {
+      "type": "string",
+      "description": "Start of the visit, in UTC.",
+      "format": "date-time"
+    },
+    "scan_status": {
+      "type": "string",
+      "description": "Outcome of the visit.",
+      "enum": [
+        "partial",
+        "blocked",
+        "failed",
+        "unsupported"
+      ]
+    },
+    "error_code": {
+      "type": "string",
+      "description": "Short code for the reason.",
+      "enum": [
+        "access_denied",
+        "authentication_required",
+        "browser_error",
+        "browser_unavailable",
+        "byte_limit",
+        "challenge_page",
+        "challenge_suspected",
+        "collection_incomplete",
+        "connection_error",
+        "connection_limit",
+        "dns_error",
+        "http_error",
+        "legally_unavailable",
+        "navigation_error",
+        "navigation_timeout",
+        "not_html",
+        "prohibited_address",
+        "prohibited_port",
+        "rate_limited",
+        "tls_error",
+        "unsupported_url"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "The same reason in words."
+    }
+  }
+}
