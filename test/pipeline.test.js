@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
-import { excludeSite, fetchTrancoList, isExcluded, normalizeDomain, sampleBands, selectSites } from "../pipeline/discovery.js";
+import { createNameCheck, excludeSite, fetchTrancoList, isExcluded, normalizeDomain, sampleBands, selectSites } from "../pipeline/discovery.js";
 import { checkRobots, collect } from "../pipeline/collect.js";
 import { exportDataset } from "../pipeline/export.js";
 import { validateDataset } from "../pipeline/validate.js";
@@ -42,13 +42,14 @@ test("exclusions cover subdomains and suffixes at label boundaries", () => {
   assert.ok(isExcluded("army.mil", [".mil"]));
   assert.ok(!isExcluded("notexample.com", ["example.com"]));
 });
-test("the sample is stratified, repeatable and depends on the seed", () => {
+test("the sample is stratified, repeatable and depends on the seed", async () => {
   const bands = [{ name: "a", from: 1, to: 50, count: 5 }, { name: "b", from: 51, to: 100, count: 5 }];
-  const pick = (seed) => sampleBands(ranking().entries, { bands, seed, isEligible: () => true });
-  assert.deepEqual(pick("x"), pick("x"));
-  assert.notDeepEqual(pick("x"), pick("y"));
-  assert.equal(pick("x").filter((p) => p.rank <= 50).length, 5);
-  assert.equal(pick("x").length, 10);
+  const pick = async (seed) => sampleBands(ranking().entries, { bands, seed, isEligible: () => true });
+  const x = await pick("x");
+  assert.deepEqual(await pick("x"), x);
+  assert.notDeepEqual(await pick("y"), x);
+  assert.equal(x.filter((p) => p.rank <= 50).length, 5);
+  assert.equal(x.length, 10);
 });
 test("the Tranco list is read from its documented addresses", async () => {
   const asked = [];
@@ -84,6 +85,20 @@ test("selecting twice in a day changes nothing", withDb(async (db) => {
   assert.equal(queued, 10); // five sites, two browsers
   const [site] = await db.query("select * from sites where source = 'tranco' limit 1");
   assert.ok(site.source_list_id === "TEST1" && site.source_rank && site.rank_band);
+}));
+test("names without a website and filtered sites are replaced by the next in the draw", withDb(async (db) => {
+  const records = { "example.com": ["93.184.215.14"], "test.example": ["0.0.0.0"] };
+  for (let i = 1; i <= 100; i++) if (i % 3) records[i % 2 ? `site${i}.com` : `www.site${i}.com`] = [i % 5 ? "93.184.215.14" : "0.0.0.0"];
+  const resolver = { setServers() {}, resolve4: async (h) => { if (!records[h]) throw new Error("ENOTFOUND"); return records[h]; } };
+  const settings = { enabled: true, servers: ["192.0.2.1"], testDomain: "test.example" };
+  const config = testConfig();
+  config.discovery.nameCheck = settings;
+  const options = { fetchList: async () => ranking(), nameCheck: (s) => createNameCheck(s, resolver) };
+  const s = await selectSites(db, config, options);
+  assert.equal(s.discovered, 4);
+  for (const { source_rank: r } of await db.query("select source_rank from sites where source = 'tranco'")) assert.ok(r % 3 && r % 5, String(r));
+  await assert.rejects(createNameCheck({ ...settings, testDomain: "example.com" }, resolver), /not filtering/);
+  await assert.rejects(createNameCheck(settings, { ...resolver, resolve4: async () => { throw new Error("ETIMEOUT"); } }), /cannot be reached/);
 }));
 test("a ranking outage is reported and does not stop revisits", withDb(async (db) => {
   const s = await selectSites(db, testConfig(), { fetchList: async () => { throw new Error("offline"); } });

@@ -45,7 +45,7 @@ Use `complete` visits for comparisons. Blocked and failed visits have no measure
 
 New sites are drawn at random from the Tranco list, five a day from each of four bands: 1 to 1,000, 1,001 to 10,000, 10,001 to 100,000 and 100,001 to 1,000,000. The draw is repeatable from the recorded list and seed. Sites are revisited about once a month, and a few reference sites about once a week. `visit_kind` and `source` say which is which.
 
-**The sample is not representative of the web.** Equal numbers per band mean that very popular sites are heavily over-represented. Compare within a band, or weight the bands, before making a general statement. Unregistrable names, excluded sites and sites that disallow robots are left out, and sites that block automated visits have no measurements. Those sites may differ from the rest.
+**The sample is not representative of the web.** Equal numbers per band mean that very popular sites are heavily over-represented. Compare within a band, or weight the bands, before making a general statement. Rankings also contain names that are not websites and sites that are unsuitable for a teaching dataset. Names without a web address, and sites that Cloudflare's family DNS filter classes as adult or malicious, are replaced by the next name in the draw. That filter can make mistakes. Excluded sites and sites that disallow robots are left out, and sites that block automated visits have no measurements. Those sites may differ from the rest.
 
 ## What the measurements mean
 

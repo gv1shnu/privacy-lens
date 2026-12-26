@@ -105,6 +105,7 @@ Run them as `npm run pipeline -- <command>`.
 
 - `browsers`: `chromium` and `firefox`. Add `webkit` if you want it.
 - `discovery.bands`: 5 new sites a day from each of four Tranco rank bands. `discovery.seed` fixes the draw. If it is empty, the seed is the date and list ID, and it is stored.
+- `discovery.nameCheck`: skips names without a website, and adult or malicious sites, using Cloudflare's public family DNS filter.
 - `revisit`: up to 10 due sites a day, each about once every 30 days.
 - `reference`: a few sites visited weekly. Changes there help to spot scanner problems.
 - `collection`, `cooldown`: concurrency, delay, attempts and waiting times after failures. Blocked sites are not retried. They rest for 90 days and are dropped after a second block.

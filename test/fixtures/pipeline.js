@@ -19,6 +19,7 @@ export async function testDatabase() {
 export function testConfig(changes = {}) {
   const config = loadConfig({});
   config.discovery.bands = [{ name: "1-10", from: 1, to: 10, count: 2 }, { name: "11-100", from: 11, to: 100, count: 2 }];
+  config.discovery.nameCheck.enabled = false;
   config.reference.sites = ["example.com"];
   config.collection.delayBetweenVisitsMs = 0;
   config.kaggle = { ...config.kaggle, owner: "someone", statusPollMs: 0, statusPolls: 3 };

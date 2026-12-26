@@ -1,4 +1,5 @@
 // Chooses which websites to visit each day.
+import { Resolver } from "node:dns/promises";
 import { unzipSync, strFromU8 } from "fflate";
 import { parse } from "tldts";
 import { safeFetch } from "../security/netguard.js";
@@ -47,10 +48,33 @@ export function isExcluded(domain, exclusions) {
 }
 
 /**
+ * Rankings count DNS traffic, so they hold many names that are not websites, and
+ * they include adult and malicious sites. Cloudflare's public family resolver
+ * answers both questions: 0.0.0.0 means filtered, and no address means no website.
+ */
+export async function createNameCheck({ servers, testDomain }, resolver = new Resolver({ timeout: 4000, tries: 2 })) {
+  resolver.setServers(servers);
+  const addresses = async (host) => {
+    try { return await resolver.resolve4(host); } catch { return []; }
+  };
+  // Without this test, a network fault would look like a list of dead websites,
+  // and a resolver without the filter would let everything through.
+  if (!(await addresses("example.com")).length) throw new Error("The DNS filter cannot be reached");
+  if (!(await addresses(testDomain)).includes("0.0.0.0")) throw new Error("The DNS filter is not filtering");
+  return async (domain) => {
+    for (const host of [domain, `www.${domain}`]) {
+      const found = await addresses(host);
+      if (found.length) return found.includes("0.0.0.0") ? "filtered" : "ok";
+    }
+    return "no_address";
+  };
+}
+
+/**
  * Stratified random sample. Each domain's position in the draw is a hash of the
  * seed and its name, so the same list, seed and history always give the same sites.
  */
-export function sampleBands(entries, { bands, seed, isEligible }) {
+export async function sampleBands(entries, { bands, seed, isEligible }) {
   const selected = [];
   const taken = new Set();
   for (const band of bands) {
@@ -61,8 +85,9 @@ export function sampleBands(entries, { bands, seed, isEligible }) {
     for (const { rank, domain: raw } of draw) {
       if (count >= band.count) break;
       const domain = normalizeDomain(raw);
-      if (!domain || taken.has(domain) || !isEligible(domain)) continue;
+      if (!domain || taken.has(domain)) continue;
       taken.add(domain);
+      if (!(await isEligible(domain))) continue;
       selected.push({ domain, rank, band: band.name });
       count++;
     }
@@ -110,27 +135,37 @@ export async function enqueueManual(db, config, domains, now = new Date()) {
  * Fill today's queue. Running it again on the same day adds nothing, because the
  * day's selection is stored in the same transaction as its queue rows.
  */
-export async function selectSites(db, config, { now = new Date(), fetchList = fetchTrancoList } = {}) {
+export async function selectSites(db, config, { now = new Date(), fetchList = fetchTrancoList, nameCheck = createNameCheck } = {}) {
   const runDay = utcDay(now);
   const summary = { runDay, discovered: 0, revisited: 0, reference: 0, alreadySelected: false };
   const [already] = await db.query("select 1 from selections where run_day = $1", [runDay]);
   const wantsDiscovery = config.discovery.enabled && !already;
   summary.alreadySelected = Boolean(already);
-  let list = null;
+  let list = null, picks = [], seed;
   if (wantsDiscovery) {
     // Revisits should not wait for the ranking service. The day stays open, so a
     // later run can still discover sites.
-    try { list = await fetchList(); } catch (err) { summary.discoveryError = err.message; }
+    try {
+      const ranking = await fetchList();
+      seed = config.discovery.seed || `${runDay}:${ranking.listId}`;
+      const known = new Set((await db.query("select domain from sites")).map((r) => r.domain));
+      const check = config.discovery.nameCheck.enabled ? await nameCheck(config.discovery.nameCheck) : async () => "ok";
+      summary.skipped = { filtered: 0, no_address: 0 };
+      picks = await sampleBands(ranking.entries, {
+        bands: config.discovery.bands, seed,
+        isEligible: async (d) => {
+          if (known.has(d) || isExcluded(d, config.exclusions)) return false;
+          const answer = await check(d);
+          if (answer !== "ok") summary.skipped[answer]++;
+          return answer === "ok";
+        },
+      });
+      list = ranking;
+    } catch (err) { summary.discoveryError = err.message; }
   }
 
   await db.tx(async (q) => {
     if (list) {
-      const seed = config.discovery.seed || `${runDay}:${list.listId}`;
-      const known = new Set((await q("select domain from sites")).map((r) => r.domain));
-      const picks = sampleBands(list.entries, {
-        bands: config.discovery.bands, seed,
-        isEligible: (d) => !known.has(d) && !isExcluded(d, config.exclusions),
-      });
       await insert(q, "selections", {
         run_day: runDay, source_list_id: list.listId, list_retrieved_at: list.retrievedAt, list_sha256: list.sha256, seed, selected_at: now,
       });
