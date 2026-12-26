@@ -93,6 +93,7 @@ This visits both sites in the configured browsers, stores the results in `.data/
 | `scan` | Visits everything in the queue |
 | `export`, `validate` | Writes and checks `exports/kaggle/` |
 | `publish` | Dry run. Shows the version notes |
+| `details` | Updates the text and cover image on Kaggle. Uploads no data |
 | `run` | All of the above in order |
 | `exclude example.com` | Never visits that site again |
 | `status` | Shows the queue, recent runs and publications |
@@ -158,6 +159,11 @@ until you turn it on.
 5. In Actions, run **Dataset** by hand with both boxes off. This collects and validates only.
 6. Set the variable `PUBLISH_ENABLED` to `true`. Run it again with **publish** and **create** on. This creates a **private** dataset.
 7. Review it on Kaggle. Then set the variable `DATASET_SCHEDULE_ENABLED` to `true`.
+
+Every upload also refreshes the text and file descriptions on the Kaggle page. To refresh them and
+the cover image without new data, run **Dataset** with only **details** on. Visibility stays as it is.
+Kaggle accepts column descriptions this way but does not show them (tested in December 2026). Enter
+those on the page: open a file, then the pencil next to **About this file**.
 
 To stop uploads, delete `PUBLISH_ENABLED`. To stop everything, delete `DATASET_SCHEDULE_ENABLED`.
 

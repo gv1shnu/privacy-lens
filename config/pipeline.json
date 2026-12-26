@@ -30,7 +30,8 @@
     "subtitle": "What websites load, store and ask for, seen by real browsers over time",
     "slug": "website-privacy-observations",
     "license": "CC-BY-NC-4.0",
-    "keywords": ["internet", "websites", "beginner"],
+    "keywords": ["internet", "websites", "tabular", "data visualization", "beginner"],
+    "sources": "Websites: a random sample of the Tranco list (https://tranco-list.eu). Measurements: made by visiting each home page with the open-source browsers that Playwright provides. Collection code: https://github.com/gv1shnu/privacy-lens",
     "statusPolls": 10,
     "statusPollMs": 15000
   }

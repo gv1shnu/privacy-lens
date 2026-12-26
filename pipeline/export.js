@@ -24,6 +24,7 @@ export const TABLES = [
 const columnsOf = (file) => TABLES.find((t) => t.file === file).columns;
 
 const baseType = (p) => [p.type].flat().find((t) => t !== "null");
+const kaggleType = (p) => (p.format === "date-time" ? "datetime" : baseType(p) === "number" ? "numeric" : baseType(p));
 const isNullable = (p) => [p.type].flat().includes("null");
 
 /** Fingerprint of a published visit. Rank is left out because its release is optional. */
@@ -77,13 +78,17 @@ function summary(tables) {
 }
 
 function metadata(config, readme) {
-  const { owner, slug, title, subtitle, license, keywords } = config.kaggle;
+  const { owner, slug, title, subtitle, license, keywords, sources } = config.kaggle;
   return {
-    title, subtitle, id: `${owner || "INSERT_OWNER"}/${slug}`, licenses: [{ name: license }], keywords, description: readme, expectedUpdateFrequency: "daily",
-    resources: TABLES.map(({ file, schema }) => ({
+    title, subtitle, id: `${owner || "INSERT_OWNER"}/${slug}`, licenses: [{ name: license }], keywords,
+    // Kaggle shows the title above the text already.
+    description: readme.replace(/^# .*\n+/, ""), expectedUpdateFrequency: "daily", userSpecifiedSources: sources,
+    resources: [...TABLES.map(({ file, schema }) => ({
       path: file, description: schema.description,
-      schema: { fields: Object.entries(schema.properties).map(([name, p]) => ({ name, description: p.description, type: p.format === "date-time" ? "datetime" : baseType(p) })) },
+      schema: { fields: Object.entries(schema.properties).map(([name, p]) => ({ name, description: p.description, type: kaggleType(p) })) },
     })),
+    { path: "README.md", description: "How the data was collected, what each measurement means and its limits. Read this first." },
+    { path: "data_dictionary.json", description: "Every file and column with its type, meaning and allowed values." }],
   };
 }
 
