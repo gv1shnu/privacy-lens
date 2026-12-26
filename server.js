@@ -4,12 +4,15 @@ import { dirname, join } from "node:path";
 import { scanUrl, normalizeUrl } from "./scanner.js";
 import { deepScan } from "./deepscan.js";
 import { visitSite, toWebResult } from "./visit.js";
+import { memoryLimit } from "./browsers/memory.js";
 import { BROWSERS, installedBrowsers } from "./browsers/index.js";
 import { assertScannableUrl, resolvePublic } from "./security/netguard.js";
 import { ERROR_REASONS } from "./status.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const MAX_ACTIVE_SCANS = Number(process.env.MAX_ACTIVE_SCANS) || 2;
+const MAX_ACTIVE_SCANS = Number(process.env.MAX_ACTIVE_SCANS) || (memoryLimit() < 800 ? 1 : 2);
+// Below this, a page that "loaded" is often an error text or a stand-in for bots.
+const NEARLY_EMPTY = 50;
 
 export function createApp({ deep = deepScan, fast = scanUrl, visit = visitSite, check = resolvePublic } = {}) {
   const app = express();
@@ -44,8 +47,13 @@ export function createApp({ deep = deepScan, fast = scanUrl, visit = visitSite, 
           // A refused address stays refused. Only browser trouble falls back.
           if (ERROR_REASONS[err.code]) throw err;
           result = await fast(url.href);
-          result.degraded = "The browser scan failed, so this is a static scan with limited visibility.";
+          result.degraded = err.code === "memory_limit"
+            ? "This page is too heavy for the browser on this server, so this is a static scan with limited visibility."
+            : "The browser scan failed, so this is a static scan with limited visibility.";
         }
+      }
+      if (result.scanStatus === "complete" && result.pageTextLength != null && result.pageTextLength < NEARLY_EMPTY) {
+        Object.assign(result, { scanStatus: "partial", errorCode: "nearly_empty_page", privacyScore: null });
       }
       result.tookMs ??= Date.now() - started;
       result.statusReason = ERROR_REASONS[result.errorCode] || result.limitations || null;

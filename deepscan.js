@@ -1,5 +1,6 @@
 // The original Puppeteer scanner. It shares its collectors with visit.js.
 import { browserEnv } from "./browsers/env.js";
+import { watchMemory } from "./browsers/memory.js";
 import puppeteer from "puppeteer";
 import { normalizeUrl, classifyTrackers, scoreResult } from "./scanner.js";
 import { responseState, blockedCode, looksLikeChallenge } from "./status.js";
@@ -17,7 +18,7 @@ export async function deepScan(input, guardOptions = {}) {
   await resolvePublic(url.hostname, guardOptions);
   const started = Date.now();
   const guard = await startGuard(guardOptions);
-  let browser;
+  let browser, memory;
   try {
     browser = await puppeteer.launch({
       headless: true,
@@ -27,10 +28,14 @@ export async function deepScan(input, guardOptions = {}) {
         `--proxy-server=${guard.url}`, "--proxy-bypass-list=<-loopback>",
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         // Recent Chrome warns before opening an http:// address and never loads it.
-        "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
+        "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,IsolateOrigins,site-per-process",
+        // One process for all frames. Advertising frames otherwise double the memory, and
+        // the profile is empty, so the frames have nothing to keep from each other.
+        "--disable-site-isolation-trials", "--renderer-process-limit=1", "--no-zygote", "--disable-gpu",
         "--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage",
       ],
     });
+    memory = watchMemory(browser.process()?.pid);
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800 });
     await page.evaluateOnNewDocument(installSignalHooks);
@@ -81,7 +86,7 @@ export async function deepScan(input, guardOptions = {}) {
     if (!["http:", "https:"].includes(finalUrl.protocol)) finalUrl = url;
 
     // Null means "not measured". Only a usable page replaces it.
-    let evidence = null, dataFromYou = null, cookies = null, knownTrackers = null, otherThirdParty = null, storageKeys = null;
+    let evidence = null, pageTextLength = null, dataFromYou = null, cookies = null, knownTrackers = null, otherThirdParty = null, storageKeys = null;
     if (scanStatus === "complete" || scanStatus === "partial") {
       const attempt = async (fn) => {
         try { return await fn(); } catch { scanStatus = "partial"; errorCode ||= "collection_incomplete"; return null; }
@@ -91,8 +96,9 @@ export async function deepScan(input, guardOptions = {}) {
       // A fresh browser per scan, so this is every cookie the visit created.
       cookies = await attempt(async () => describeCookies(await browser.defaultBrowserContext().cookies(), finalUrl.hostname));
       storageKeys = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]).catch(() => null);
-      const text = await page.evaluate(() => (document.body?.innerText || "").trim()).catch(() => "");
-      if (scanStatus === "complete" && looksLikeChallenge(text, page.frames().map((f) => f.url()))) {
+      const text = await page.evaluate(() => (document.body?.innerText || "").trim()).catch(() => null);
+      pageTextLength = text?.length ?? null;
+      if (scanStatus === "complete" && text !== null && looksLikeChallenge(text, page.frames().map((f) => f.url()))) {
         scanStatus = "partial";
         errorCode = "challenge_suspected";
       }
@@ -121,6 +127,7 @@ export async function deepScan(input, guardOptions = {}) {
       fingerprinting: evidence && [...new Set(evidence.signals.map((s) => SIGNALS[s.type].label))],
       environment: evidence?.environment ?? null,
       storageKeys,
+      pageTextLength,
       requestCount: requestUrls.length,
       failedRequestCount,
       resourceCount: requestUrls.length,
@@ -132,8 +139,12 @@ export async function deepScan(input, guardOptions = {}) {
     };
     result.privacyScore = scoreResult(result);
     return result;
+  } catch (err) {
+    if (memory?.exceeded) throw Object.assign(new Error("The page needs more memory than this server has."), { code: "memory_limit" });
+    throw err;
   } finally {
-    await browser?.close();
+    memory?.stop();
+    await browser?.close().catch(() => {});
     await guard.close();
   }
 }

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server.js";
+import { memoryLimit } from "../browsers/memory.js";
 import { GuardError } from "../security/netguard.js";
 
 async function withApp(options, fn) {
@@ -45,6 +46,27 @@ test("a browser crash falls back to a labelled static scan, a refused address do
     const { status, body } = await get("/api/scan?url=example.com");
     assert.deepEqual([status, body.errorCode], [400, "prohibited_address"]);
   });
+});
+test("a page with almost no text is uncertain, not clean", async () => {
+  for (const [pageTextLength, status, score] of [[13, "partial", null], [130, "complete", 100], [null, "complete", 100]]) {
+    await withApp({ deep: async () => ({ ...page, pageTextLength }) }, async (get) => {
+      const r = (await get("/api/scan?url=example.com")).body.result;
+      assert.deepEqual([r.scanStatus, r.privacyScore], [status, score]);
+      if (score === null) assert.match(r.statusReason, /almost no text/);
+    });
+  }
+});
+test("a page that is too heavy falls back to a static scan that says so", async () => {
+  const deep = async () => { throw Object.assign(new Error("x"), { code: "memory_limit" }); };
+  await withApp({ deep, fast: async () => ({ ...page, scanStatus: "partial" }) }, async (get) => {
+    assert.match((await get("/api/scan?url=example.com")).body.result.degraded, /too heavy/);
+  });
+});
+test("the memory limit follows the host", () => {
+  assert.equal(memoryLimit({ SCAN_MEMORY_LIMIT_MB: "300" }, ""), 300);
+  assert.equal(memoryLimit({}, String(512 * 1024 * 1024)), 420);
+  assert.equal(memoryLimit({}, "max\n"), Infinity);
+  assert.equal(memoryLimit({ RENDER: "true" }, "max"), 420);
 });
 test("private addresses are refused before any scan", async () => {
   await withApp({ check: undefined, deep: async () => assert.fail("must not run") }, async (get) => {
