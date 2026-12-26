@@ -109,8 +109,8 @@ async function sendDetails(kaggle, dataset, dir, now, { isPrivate, cover = false
 }
 
 /**
- * Fills in the dataset page: descriptions of files and columns, sources and update
- * frequency. Kaggle ignores these when files are uploaded. The CLI makes a dataset
+ * Fills in the dataset page: file descriptions, sources and update frequency. Kaggle
+ * ignores these when files are uploaded. It also ignores the column descriptions sent here. The CLI makes a dataset
  * public unless it is told otherwise, so the current visibility is always sent back.
  */
 export async function updateDetails(config, { cover = false, dir = EXPORT_DIR, kaggle = kaggleCli, env = process.env } = {}) {

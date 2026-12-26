@@ -23,8 +23,8 @@ const HELP = `Usage: npm run pipeline -- <command> [options]
   validate                          Check exports/kaggle.
   publish [--publish] [--create]    Upload to Kaggle. A dry run unless --publish is given
                                     and PUBLISH_ENABLED=true. --create makes a private dataset.
-  details                           Update the text, column descriptions and cover image on
-                                    Kaggle. Needs PUBLISH_ENABLED=true. Uploads no data.
+  details                           Update the text and cover image on Kaggle.
+                                    Needs PUBLISH_ENABLED=true. Uploads no data.
   run [--publish] [--create]        discover, scan, export, validate and publish.
   exclude <domain>                  Never visit a site again.
   status                            Show the queue and recent runs.
