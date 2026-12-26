@@ -29,6 +29,14 @@ On Linux, add `--with-deps` to the Playwright command to install system librarie
 | Chosen browser | `/api/scan?url=example.com&browser=firefox` | One visit in Chromium, Firefox or WebKit through Playwright |
 | Static scan | `/api/scan?url=example.com&mode=fast` | Only the first HTML. Always reported as `partial` |
 
+These requests wait for the result, and are refused while other scans are running or waiting.
+
+The page uses a queue instead. `POST /api/scans` with `{"url": "example.com"}` (and optionally `mode` or
+`browser`) answers at once with an id, and `GET /api/scans/<id>` says `waiting`, `scanning`, `done` or
+`failed`. The page keeps the id in its address, so a refresh finds the scan again. Two people who ask for
+the same scan at the same time share one visit. Up to 30 scans can wait. Results stay in memory for about
+30 minutes and are lost when the server restarts.
+
 `/api/browsers` lists the engines installed on the server. If the default deep scan cannot
 start a browser, the server returns a static scan and says so.
 
