@@ -1,3 +1,6 @@
+// Empty when the backend serves this page; set in config.js when hosted elsewhere.
+const API_BASE = window.PRIVACY_LENS_API_BASE || "";
+
 const form = document.getElementById("searchForm");
 const input = document.getElementById("searchInput");
 const deepToggle = document.getElementById("deepToggle");
@@ -5,7 +8,7 @@ const browserSelect = document.getElementById("browserSelect");
 const results = document.getElementById("results");
 
 // Offer only the engines this server can really run.
-fetch("/api/browsers")
+fetch(`${API_BASE}/api/browsers`)
   .then((r) => r.json())
   .then(({ installed }) => {
     for (const name of installed) browserSelect.append(new Option({ chromium: "Chromium", firefox: "Firefox", webkit: "WebKit" }[name] || name, name));
@@ -58,7 +61,7 @@ const POLL_MS = 2000;
 let current = 0; // Goes up with every new scan, so an older one stops updating the page.
 
 async function api(path, options) {
-  const r = await fetch(path, options);
+  const r = await fetch(API_BASE + path, options);
   const data = await r.json();
   if (!data.ok) throw Object.assign(new Error(data.error || "Scan failed"), { answered: true });
   return data.scan;

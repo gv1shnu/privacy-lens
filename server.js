@@ -14,12 +14,19 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const MAX_ACTIVE_SCANS = Number(process.env.MAX_ACTIVE_SCANS) || (memoryLimit() < 800 ? 1 : 2);
 // Below this, a page that "loaded" is often an error text or a stand-in for bots.
 const NEARLY_EMPTY = 50;
+const SITE_ORIGIN = "https://www.vishnugandarapu.in";
 
 export function createApp({ deep = deepScan, fast = scanUrl, visit = visitSite, check = resolvePublic, queueOptions } = {}) {
   const app = express();
   const queue = createQueue({ slots: MAX_ACTIVE_SCANS, ...queueOptions });
   app.disable("x-powered-by");
   app.use(express.static(join(__dirname, "public")));
+  // The page is also served from GitHub Pages, which calls this API across origins.
+  app.use("/api", (req, res, next) => {
+    res.set("Access-Control-Allow-Origin", SITE_ORIGIN);
+    if (req.method !== "OPTIONS") return next();
+    res.set({ "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type" }).sendStatus(204);
+  });
 
   const badBrowser = (browser) => browser !== undefined && !BROWSERS.includes(browser);
   const browserError = { ok: false, error: `Unknown browser. Use one of: ${BROWSERS.join(", ")}` };
