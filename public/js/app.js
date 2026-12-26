@@ -8,7 +8,7 @@ const results = document.getElementById("results");
 fetch("/api/browsers")
   .then((r) => r.json())
   .then(({ installed }) => {
-    for (const name of installed) browserSelect.append(new Option(name[0].toUpperCase() + name.slice(1), name));
+    for (const name of installed) browserSelect.append(new Option({ chromium: "Chromium", firefox: "Firefox", webkit: "WebKit" }[name] || name, name));
     browserSelect.closest("label").hidden = !installed.length;
   })
   .catch(() => {});
@@ -150,12 +150,12 @@ function render(res) {
     );
   }
 
-  // What the site can read about your environment for free
+  // What any page can read without asking, from the scan browser itself
   if (res.environment && Object.keys(res.environment).length) {
     const envRows = Object.entries(res.environment)
       .filter(([, v]) => v)
       .map(([k, v]) => `<li><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></li>`);
-    card.append(groupCard("What it can read about you", "Values exposed to any script on the page", envRows, "env full"));
+    card.append(groupCard("What a page can read from a browser", "These values come from the scanner's browser, not from yours", envRows, "env full"));
   }
 
   if (res.unsupportedSignals?.length) {
