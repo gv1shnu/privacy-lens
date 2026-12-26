@@ -26,6 +26,8 @@ export async function deepScan(input, guardOptions = {}) {
       args: [
         `--proxy-server=${guard.url}`, "--proxy-bypass-list=<-loopback>",
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        // Recent Chrome warns before opening an http:// address and never loads it.
+        "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
         "--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage",
       ],
     });
