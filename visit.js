@@ -166,7 +166,7 @@ export function toWebResult(r) {
     knownTrackers: r.network && [...seen.values()], otherThirdParty: r.network && r.network.otherThirdPartyHosts,
     cookies: r.cookies, dataFromYou: r.forms, signals: r.signals, unsupportedSignals: r.unsupportedSignals,
     fingerprinting: r.signals && [...new Set(r.signals.map((s) => SIGNALS[s.type].label))], environment: r.environment,
-    storageKeys: [], inlineSignals: [],
+    storageKeys: [], inlineSignals: [], pageTextLength: r.textLength ?? null,
     requestCount: r.network?.requestCount ?? null, failedRequestCount: r.network?.failedRequestCount ?? null,
     resourceCount: r.network?.requestCount ?? null, consentState: r.consentState,
     scannerVersion: r.scannerVersion, scoreVersion: r.scoreVersion, privacyScore: r.privacyScore, tookMs: r.durationMs,

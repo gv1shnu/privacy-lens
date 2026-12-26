@@ -70,6 +70,10 @@ test("the original Puppeteer scanner keeps working behind the network guard", as
     assert.equal((await scan("/captcha-text")).errorCode, "challenge_suspected");
     await assert.rejects(scan("/redirect-metadata"), (err) => err.code === "prohibited_address");
     assert.ok(!site.hits.some((h) => h.startsWith("169.254")));
+    // Any browser is over this limit. The scan must end, and the server must not.
+    process.env.SCAN_MEMORY_LIMIT_MB = "20";
+    try { await assert.rejects(scan("/clean"), (err) => err.code === "memory_limit"); } finally { delete process.env.SCAN_MEMORY_LIMIT_MB; }
+    assert.equal((await scan("/clean")).scanStatus, "complete");
   } finally { await site.close(); }
 });
 

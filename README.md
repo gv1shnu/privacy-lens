@@ -190,7 +190,8 @@ KAGGLE_RELEASE_PUBLIC=true npm run pipeline -- release --confirm OWNER/SLUG
 | `PIPELINE_BROWSERS` | For example `chromium,firefox,webkit` |
 | `DISCOVERY_SEED` | Fixed sampling seed |
 | `KAGGLE_CLI` | Path of the Kaggle program, if it is not `kaggle` |
-| `PORT`, `MAX_ACTIVE_SCANS` | Web server port and simultaneous scans (default 2) |
+| `PORT`, `MAX_ACTIVE_SCANS` | Web server port and simultaneous scans (default 2, or 1 on a small server) |
+| `SCAN_MEMORY_LIMIT_MB` | A scan that passes this ends early and falls back to a static scan. Set from the server's own limit by default |
 | `CHROMIUM_SANDBOX` | `0` turns Chromium's sandbox off where the system does not allow it |
 
 Keep secrets out of the repository. The browsers are started without them.

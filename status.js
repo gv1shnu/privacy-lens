@@ -45,6 +45,7 @@ export const ERROR_REASONS = {
   legally_unavailable: "The site is unavailable for legal reasons (HTTP 451).",
   navigation_error: "The page could not be loaded.",
   navigation_timeout: "The page did not finish loading in time.",
+  nearly_empty_page: "The page showed almost no text. The site may have sent the scanner a stand-in instead of its real page.",
   not_html: "The address did not return a web page.",
   prohibited_address: "The site led to a non-public network address.",
   prohibited_port: "The site led to a port the scanner does not allow.",
