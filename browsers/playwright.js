@@ -37,6 +37,12 @@ function launchOptions(engine, proxy) {
   return options;
 }
 
+/** Playwright fills in "Lax" when a site set no SameSite. Chromium itself says so. */
+async function chromiumCookies(context, page) {
+  const session = await context.newCDPSession(page);
+  try { return (await session.send("Network.getAllCookies")).cookies; } finally { await session.detach().catch(() => {}); }
+}
+
 /** One visit gets its own browser process and its own empty context. */
 export async function openVisit(engine, { proxy, contextOptions = {}, initScript }) {
   const browser = await playwright[engine].launch(launchOptions(engine, proxy));
@@ -56,7 +62,7 @@ export async function openVisit(engine, { proxy, contextOptions = {}, initScript
       context,
       browserVersion: browser.version(),
       cookiePolicy: COOKIE_POLICY[engine],
-      cookies: () => context.cookies(),
+      cookies: () => (engine === "chromium" ? chromiumCookies(context, page) : context.cookies()),
       close: () => browser.close(),
     };
   } catch (err) {

@@ -49,7 +49,7 @@ export function fakeVisit(url, { browser, status = "complete", errorCode = null,
     signals: measured ? [{ type: "platform_read", evidenceSource: "main_frame", callerHost: null }] : null,
     unsupportedSignals: measured ? [] : null,
     forms: measured ? [{ label: "Email address", evidenceSource: "main_frame" }] : null,
-    environment: null, collectionErrors: [], privacyScore: status === "complete" ? 95 : null, durationMs: 10,
+    textLength: measured ? 500 : null, environment: null, collectionErrors: [], privacyScore: status === "complete" ? 95 : null, durationMs: 10,
   };
 }
 export const visitWith = (choose = () => ({})) => async (url, { browser }) => fakeVisit(url, { browser, ...choose(new URL(url).hostname, browser) });

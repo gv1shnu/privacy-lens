@@ -53,7 +53,7 @@
         "string",
         "null"
       ],
-      "description": "SameSite setting reported by the browser, in lower case. Null if none was reported. An engine may report its default when the site set nothing.",
+      "description": "SameSite setting in lower case. Null if the site is known to have set none. Exact only in Chromium. When a site sets nothing, Firefox can report 'none' and WebKit 'lax'.",
       "enum": [
         "strict",
         "lax",

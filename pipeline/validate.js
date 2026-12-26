@@ -96,7 +96,7 @@ export async function validateDataset(db, config, dir = EXPORT_DIR, now = new Da
       if (s.error_code !== null) block("complete_scan_with_error", id);
       if (!(s.http_status >= 200 && s.http_status < 400)) block("complete_scan_bad_http_status", id);
     } else if (s.error_code === null) block("incomplete_scan_without_reason", id);
-    if (!measured && MEASURES.some((m) => s[m] !== null)) block("unmeasured_scan_has_values", id);
+    if (!measured && [...MEASURES, "page_text_length"].some((m) => s[m] !== null)) block("unmeasured_scan_has_values", id);
     if (measured && (!s.browser_version || !s.cookie_policy)) block("browser_details_missing", id);
 
     // The counts must equal the evidence rows, and no evidence may exist without a count.

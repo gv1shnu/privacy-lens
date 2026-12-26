@@ -9,6 +9,7 @@ export function describeCookies(cookies, pageHost) {
     persistent: c.expires > 0,
     secure: Boolean(c.secure),
     httpOnly: Boolean(c.httpOnly),
-    sameSite: ["Strict", "Lax", "None"].includes(c.sameSite) ? c.sameSite : null,
+    // "None" is only valid with Secure, so without it the browser is reporting a default.
+    sameSite: ["Strict", "Lax", "None"].includes(c.sameSite) && (c.sameSite !== "None" || c.secure) ? c.sameSite : null,
   }));
 }

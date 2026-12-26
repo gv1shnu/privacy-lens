@@ -72,6 +72,7 @@ create table if not exists scans (
   third_party_cookie_count integer,
   browser_signal_count integer,
   form_category_count integer,
+  page_text_length integer,
   unsupported_signals text,
   privacy_score integer,
   score_version text not null,

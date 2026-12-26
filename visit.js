@@ -42,7 +42,7 @@ export async function visitSite(input, options = {}) {
     requestedUrl: url.href, domain: url.hostname, finalUrl: null, finalDomain: null,
     scannedAt: new Date(started).toISOString(), scanStatus: "failed", errorCode: null, httpStatus: null,
     consentState: "not_interacted",
-    network: null, cookies: null, signals: null, unsupportedSignals: null, forms: null,
+    network: null, cookies: null, signals: null, unsupportedSignals: null, forms: null, textLength: null,
     environment: null, collectionErrors: [], privacyScore: null, durationMs: null,
   };
   const finish = (scanStatus, errorCode = null) => {
@@ -118,7 +118,7 @@ export async function visitSite(input, options = {}) {
     if (contentType && !/html/i.test(contentType)) return finish("unsupported", "not_html");
 
     const collect = async (name, fn) => {
-      try { return await within(fn(), 10000, name); } catch { result.collectionErrors.push(name); return null; }
+      try { return await within(fn(), 20000, name); } catch { result.collectionErrors.push(name); return null; }
     };
     const signals = await collect("signals", () => collectSignals(page));
     result.signals = signals?.signals ?? null;
@@ -128,7 +128,8 @@ export async function visitSite(input, options = {}) {
     result.forms = await collect("forms", () => collectForms(page));
     result.cookies = await collect("cookies", async () => describeCookies(await visit.cookies(), finalUrl.hostname));
     result.network = { ...observeNetwork(responses.filter((u) => guard.reached(hostOf(u))), finalUrl.hostname), requestCount, failedRequestCount, guardRefusals: guard.refusals() };
-    const textLength = await within(page.evaluate(() => (document.body?.innerText || "").trim().length), 5000, "text").catch(() => null);
+    result.textLength = await within(page.evaluate(() => (document.body?.innerText || "").trim().length), 5000, "text").catch(() => null);
+    const { textLength } = result;
 
     if (expired) throw new Error("visit expired");
     if (guard.limitExceeded) return finish("partial", "byte_limit");
@@ -141,7 +142,7 @@ export async function visitSite(input, options = {}) {
     return result;
   } catch {
     // A visit that broke midway is reported without its half-read evidence.
-    Object.assign(result, { network: null, cookies: null, signals: null, unsupportedSignals: null, forms: null, environment: null });
+    Object.assign(result, { network: null, cookies: null, signals: null, unsupportedSignals: null, forms: null, textLength: null, environment: null });
     return finish("failed", expired ? "navigation_timeout" : "browser_error");
   } finally {
     clearTimeout(deadline);

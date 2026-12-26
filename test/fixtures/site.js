@@ -20,6 +20,7 @@ const PAGES = {
   "/analytics": html("", '<script src="https://www.google-analytics.com/analytics.js"></script>'),
   "/tracker-in-query": html('<img src="https://img.other.co.in/p.png?next=https://google-analytics.com/collect">'),
   "/cookie": { ...html("cookie"), headers: { "set-cookie": "sid=SECRETVALUE; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600" } },
+  "/plain-cookie": { ...html("cookie"), headers: { "set-cookie": "sid=SECRETVALUE; Path=/" } },
   "/embedded-cookie": html('<iframe src="https://frame.widgets.example.net/frame"></iframe>'),
   "/other-co-in": html('<img src="https://ads.other.co.in/p.png"><img src="https://cdn.example.co.in/p.png">'),
   "/forms": html(`<input type=hidden name=phone><input style="display:none" name=email type=email>
@@ -78,10 +79,11 @@ export async function startFixture() {
     guardOptions: {
       lookup: async (h) => {
         if (h.includes("missing.")) return [];
+        if (/^(apexdown|onlyhttp)\./.test(h)) return [{ address: h.startsWith("apex") ? "93.184.215.99" : "93.184.215.98" }];
         if (h.startsWith("broken.")) return [{ address: "93.184.215.99" }];
         return [{ address: h.startsWith("internal.") ? "10.0.0.5" : "93.184.215.14" }];
       },
-      dial: (ip, port) => ({ host: "127.0.0.1", port: ip.endsWith(".99") ? dropped : port === 443 ? secure : plain }),
+      dial: (ip, port) => ({ host: "127.0.0.1", port: ip.endsWith(".99") || (ip.endsWith(".98") && port === 443) ? dropped : port === 443 ? secure : plain }),
     },
     contextOptions: { ignoreHTTPSErrors: true },
     close: () => Promise.all(servers.map((s) => { s.closeAllConnections?.(); return new Promise((r) => s.close(r)); })),

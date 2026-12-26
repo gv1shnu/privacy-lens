@@ -29,6 +29,7 @@
     "third_party_cookie_count",
     "browser_signal_count",
     "form_category_count",
+    "page_text_length",
     "unsupported_signals",
     "privacy_score",
     "score_version",
@@ -210,6 +211,14 @@
         "null"
       ],
       "description": "Distinct categories of visible form field. Null if not measured.",
+      "minimum": 0
+    },
+    "page_text_length": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Characters of visible text on the page. A very small number suggests a blank or placeholder page. Null if not measured.",
       "minimum": 0
     },
     "unsupported_signals": {

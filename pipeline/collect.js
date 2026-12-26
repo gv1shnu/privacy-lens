@@ -4,7 +4,7 @@ import robotsParser from "robots-parser";
 import { visitSite } from "../visit.js";
 import { SIGNALS } from "../collectors/signals.js";
 import { countTrackers, TRACKING_CATEGORIES } from "../collectors/network.js";
-import { safeFetch, resolvePublic } from "../security/netguard.js";
+import { safeFetch } from "../security/netguard.js";
 import { insert } from "./db.js";
 import { stableId, addDays } from "./ids.js";
 import { isExcluded } from "./discovery.js";
@@ -56,6 +56,7 @@ export function toRows(item, visit, attempts) {
       third_party_cookie_count: count(visit.cookies, () => cookies.filter((c) => c.third_party).length),
       browser_signal_count: count(visit.signals, () => signals.length),
       form_category_count: count(visit.forms, () => new Set(forms.map((f) => f.field_category)).size),
+      page_text_length: measured ? visit.textLength : null,
       unsupported_signals: measured && visit.unsupportedSignals ? visit.unsupportedSignals.join(";") || "none" : null,
       privacy_score: visit.scanStatus === "complete" ? visit.privacyScore : null,
       score_version: visit.scoreVersion, scanner_version: visit.scannerVersion,
@@ -99,26 +100,29 @@ export async function updateSite(db, config, siteId, statuses, now) {
   [siteId, now, status.startsWith("retired") ? null : next, status, failures, blocks]);
 }
 
-/** "allowed", "disallowed", or "unavailable" when the server fails (RFC 9309). */
+/** "allowed", "disallowed" or "unavailable" (RFC 9309), or null if nothing answered. */
 export async function checkRobots(origin, userAgent, fetchOptions = {}) {
   let res;
   try {
     res = await safeFetch(`${origin}/robots.txt`, { timeoutMs: 10000, maxBytes: 512 * 1024, headers: { "user-agent": userAgent }, ...fetchOptions });
   } catch (err) {
-    // An address the site is not allowed to send us to is not a robots answer.
-    // Connection trouble will show up in the visit itself and be recorded there.
-    return err.code === "prohibited_address" ? "unavailable" : "allowed";
+    return err.code === "prohibited_address" ? "unavailable" : null;
   }
   if (res.status >= 500) return "unavailable";
   if (res.status !== 200) return "allowed";
   return robotsParser(`${origin}/robots.txt`, res.body.toString("utf8")).isAllowed(`${origin}/`, userAgent) === false ? "disallowed" : "allowed";
 }
 
-async function chooseHost(domain, guardOptions) {
-  for (const host of [domain, `www.${domain}`]) {
-    try { await resolvePublic(host, guardOptions); return host; } catch (err) { if (err.code !== "dns_error") break; }
+/**
+ * Many sites answer only with www, or only without HTTPS. Use the first address
+ * that answers, as a person would. If none does, the visit records the failure.
+ */
+export async function findOrigin(domain, userAgent, fetchOptions) {
+  for (const origin of [`https://${domain}`, `https://www.${domain}`, `http://${domain}`, `http://www.${domain}`]) {
+    const robots = await checkRobots(origin, userAgent, fetchOptions);
+    if (robots) return { origin, robots };
   }
-  return domain;
+  return { origin: `https://${domain}`, robots: "allowed" };
 }
 
 /**
@@ -152,12 +156,9 @@ export async function collect(db, config, options = {}) {
       await db.query("update queue set status = 'cancelled' where queue_id = any($1)", [group.map((g) => g.queue_id)]);
       return;
     }
-    const origin = `https://${await chooseHost(domain, visitOptions.guardOptions)}`;
-    if (robots.respect) {
-      const answer = await checkRobots(origin, robots.userAgent, fetchOptions);
-      if (answer === "disallowed") return skip("robots_disallowed", config.cooldown.robotsDays);
-      if (answer === "unavailable") return skip("cooldown", config.cooldown.failedDays);
-    }
+    const { origin, robots: answer } = await findOrigin(domain, robots.userAgent, fetchOptions);
+    if (robots.respect && answer === "disallowed") return skip("robots_disallowed", config.cooldown.robotsDays);
+    if (robots.respect && answer === "unavailable") return skip("cooldown", config.cooldown.failedDays);
     const statuses = [];
     for (const [i, item] of group.entries()) {
       if (i) await wait(collection.delayBetweenVisitsMs);

@@ -22,7 +22,7 @@ Join the observation files to `website_scans.csv` on `scan_id`, and that file to
 
 ## How a visit works
 
-1. The scanner checks that the address is public and that `robots.txt` allows the home page.
+1. The scanner looks for the site at its plain name and then with `www`, over HTTPS first and HTTP second. It checks that the address is public and that `robots.txt` allows the home page.
 2. It opens the page in a new, empty browser profile and waits for it to load, up to 30 seconds.
 3. It watches for 5 more seconds, then records the evidence. It does not click, scroll, log in or answer consent banners.
 4. The same site is visited separately in each enabled browser.
@@ -55,10 +55,14 @@ New sites are drawn at random from the Tranco list, five a day from each of four
 
 **Cookies.** Only flags and domains are published. Names and values are not. Browsers treat third-party cookies differently, and `cookie_policy` records which engine defaults were in force. In our tests, the WebKit build refused third-party cookies that Chromium and Firefox accepted. A difference between browsers can therefore come from the browser and not the site.
 
+**SameSite.** Browsers report this flag differently when a site set nothing. Chromium values are exact. `none` in Firefox and `lax` in WebKit can also mean that nothing was set.
+
 **Score.** `privacy_score` starts at 100 and subtracts points for the matched provider categories. It is a rough guide for teaching, not a legal or security rating. `score_version` changes when the formula does. Prefer the raw counts for analysis.
 
 ## Other limits
 
+- Sites block the browsers differently. Automated Chromium names itself as headless and was refused more often than Firefox in the first collection. To compare browsers, use only sites that both of them completed.
+- A complete visit can still be a blank or placeholder page. `page_text_length` helps to find these.
 - One visit to one page is a snapshot. Ads and tests change from visit to visit.
 - The network location of the scanner affects consent banners, ads and redirects.
 - Requests made after the observation window, or only after consent, are not seen.

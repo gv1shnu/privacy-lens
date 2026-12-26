@@ -26,6 +26,7 @@ export function runBrowserSuite(browser) {
         assert.equal(r.privacyScore, 100);
         assert.ok(r.browserVersion);
         assert.ok(r.environment.platform);
+        assert.ok(r.textLength > 300);
       });
       await t.test("one API call is one signal and costs no score", async () => {
         const r = await visit("/one-api");
@@ -64,6 +65,11 @@ export function runBrowserSuite(browser) {
         const { name, domain, ...flags } = r.cookies[0];
         assert.deepEqual(flags, { thirdParty: false, persistent: true, secure: true, httpOnly: true, sameSite: "Lax" });
         assert.ok(!JSON.stringify(r).includes("SECRETVALUE"));
+      });
+      await t.test("a SameSite setting that the site never sent is unknown where the engine allows it", async () => {
+        // WebKit reports its own default, which the documentation says.
+        const [c] = (await visit("/plain-cookie")).cookies;
+        assert.deepEqual([c.secure, c.persistent, c.sameSite], [false, false, browser === "webkit" ? "Lax" : null]);
       });
       await t.test("an embedded third-party cookie follows the engine's policy", async () => {
         const r = await visit("/embedded-cookie");

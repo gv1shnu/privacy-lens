@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { createNameCheck, excludeSite, fetchTrancoList, isExcluded, normalizeDomain, sampleBands, selectSites } from "../pipeline/discovery.js";
-import { checkRobots, collect } from "../pipeline/collect.js";
+import { checkRobots, collect, findOrigin } from "../pipeline/collect.js";
 import { exportDataset } from "../pipeline/export.js";
 import { validateDataset } from "../pipeline/validate.js";
 import { kaggleCli, publishDataset, releaseDataset, scrub } from "../pipeline/publish.js";
@@ -172,6 +172,10 @@ test("robots.txt is respected and a broken server is left alone", async () => {
     const options = { ...site.guardOptions, rejectUnauthorized: false };
     assert.equal(await checkRobots("https://private.com", "PrivacyLens", options), "disallowed");
     assert.equal(await checkRobots("https://open.com", "PrivacyLens", options), "allowed");
+    assert.equal((await findOrigin("open.com", "PrivacyLens", options)).origin, "https://open.com");
+    assert.equal((await findOrigin("apexdown.com", "PrivacyLens", options)).origin, "https://www.apexdown.com");
+    assert.equal((await findOrigin("onlyhttp.com", "PrivacyLens", { ...options, lookup: async () => [{ address: "93.184.215.98" }] })).origin, "http://onlyhttp.com");
+    assert.deepEqual(await findOrigin("missing.com", "PrivacyLens", options), { origin: "https://missing.com", robots: "allowed" });
   } finally { await site.close(); }
 });
 
