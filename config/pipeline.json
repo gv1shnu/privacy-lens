@@ -31,7 +31,7 @@
     "slug": "website-privacy-observations",
     "license": "CC-BY-NC-4.0",
     "keywords": ["internet", "websites", "tabular", "data visualization", "beginner"],
-    "sources": "Websites: a random sample of the Tranco list (https://tranco-list.eu). Measurements: made by visiting each home page with the open-source browsers that Playwright provides. Collection code: https://github.com/gv1shnu/privacy-lens",
+    "sources": "Websites: a random sample of the Tranco list (https://tranco-list.eu). Measurements: made by visiting each home page with the open-source browsers that Playwright provides. The scanner can be tried at https://privacy-lens-ggop.onrender.com",
     "statusPolls": 10,
     "statusPollMs": 15000
   }

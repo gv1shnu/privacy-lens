@@ -78,4 +78,4 @@ The visits use empty profiles and no personal data. Web addresses are reduced to
 
 Sites are sampled from Tranco (https://tranco-list.eu). `source_list_id` identifies the list. Ranks are left out by default because some of the lists that Tranco combines have their own reuse terms. Please cite: Le Pochat et al., "Tranco: A Research-Oriented Top Sites Ranking Hardened Against Manipulation", NDSS 2019.
 
-The scanner is open for inspection at https://github.com/gv1shnu/privacy-lens. Site owners can ask there for their site to be left out of future visits.
+The scanner can be tried at https://privacy-lens-ggop.onrender.com. Site owners can ask in this dataset's Discussion tab for their site to be left out of future visits.
