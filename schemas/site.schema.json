@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "site",
+  "title": "sites.csv",
+  "description": "One row per website in the project.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "site_id",
+    "domain",
+    "first_discovered_at",
+    "source",
+    "last_scanned_at",
+    "next_scan_at",
+    "eligibility_status"
+  ],
+  "properties": {
+    "site_id": {
+      "type": "string",
+      "description": "Identifier of the website.",
+      "pattern": "^site_[0-9a-f]{20}$"
+    },
+    "domain": {
+      "type": "string",
+      "description": "Registrable domain.",
+      "pattern": "^\\[?[a-z0-9._:-]+\\]?$",
+      "maxLength": 253
+    },
+    "first_discovered_at": {
+      "type": "string",
+      "description": "When the site was first selected, in UTC.",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "string",
+      "description": "How the site entered the project.",
+      "enum": [
+        "tranco",
+        "reference",
+        "manual"
+      ]
+    },
+    "last_scanned_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Most recent visit, in UTC. Null if never visited.",
+      "format": "date-time"
+    },
+    "next_scan_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Earliest next visit, in UTC. Null if none is planned.",
+      "format": "date-time"
+    },
+    "eligibility_status": {
+      "type": "string",
+      "description": "Whether the site will be visited again.",
+      "enum": [
+        "eligible",
+        "cooldown",
+        "robots_disallowed",
+        "retired_blocked",
+        "retired_failed",
+        "excluded"
+      ]
+    }
+  }
+}

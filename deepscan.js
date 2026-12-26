@@ -1,166 +1,139 @@
+// The original Puppeteer scanner. It shares its collectors with visit.js.
+import { browserEnv } from "./browsers/env.js";
 import puppeteer from "puppeteer";
 import { normalizeUrl, classifyTrackers, scoreResult } from "./scanner.js";
+import { responseState, blockedCode, looksLikeChallenge } from "./status.js";
+import { classifyFields, collectVisibleFields } from "./fields.js";
+import { describeCookies } from "./collectors/cookies.js";
+import { SIGNALS, installSignalHooks, collectSignals } from "./collectors/signals.js";
+import { startGuard, resolvePublic, assertScannableUrl, GUARD_HEADER } from "./security/netguard.js";
+import { SCANNER_VERSION, SCORE_VERSION } from "./version.js";
 
 const NAV_TIMEOUT_MS = 25000;
 const SETTLE_MS = 2500; // let late-firing trackers/pixels run after load
 
-/**
- * Injected into the page BEFORE any site code runs. It wraps the browser APIs
- * commonly used for device fingerprinting and records which ones the site calls,
- * so we can report what the site actively learns about the visitor in real time.
- */
-function fingerprintProbe() {
-  window.__pl = { fp: new Set(), env: {} };
-  const mark = (label) => window.__pl.fp.add(label);
-  const wrap = (obj, name, label) => {
-    try {
-      const orig = obj[name];
-      if (typeof orig !== "function") return;
-      obj[name] = function (...args) { mark(label); return orig.apply(this, args); };
-    } catch {}
-  };
-  const getter = (proto, name, label) => {
-    try {
-      const d = Object.getOwnPropertyDescriptor(proto, name);
-      if (!d || !d.get) return;
-      Object.defineProperty(proto, name, { ...d, get() { mark(label); return d.get.call(this); } });
-    } catch {}
-  };
-
-  // Canvas fingerprinting
-  wrap(HTMLCanvasElement.prototype, "toDataURL", "Canvas image fingerprint");
-  wrap(HTMLCanvasElement.prototype, "toBlob", "Canvas image fingerprint");
-  wrap(CanvasRenderingContext2D.prototype, "getImageData", "Canvas pixel readback");
-  // WebGL (GPU) fingerprinting
-  if (window.WebGLRenderingContext) wrap(WebGLRenderingContext.prototype, "getParameter", "WebGL / GPU fingerprint");
-  if (window.WebGL2RenderingContext) wrap(WebGL2RenderingContext.prototype, "getParameter", "WebGL / GPU fingerprint");
-  // Audio fingerprinting
-  if (window.OfflineAudioContext) wrap(OfflineAudioContext.prototype, "createDynamicsCompressor", "Audio fingerprint");
-  if (window.AudioContext) wrap(AudioContext.prototype, "createOscillator", "Audio fingerprint");
-  // Device / hardware probing
-  getter(Navigator.prototype, "hardwareConcurrency", "CPU core count");
-  getter(Navigator.prototype, "deviceMemory", "Device memory size");
-  getter(Navigator.prototype, "platform", "OS platform");
-  getter(Navigator.prototype, "plugins", "Installed plugins");
-  getter(Navigator.prototype, "languages", "Language list");
-  getter(Screen.prototype, "width", "Screen resolution");
-  getter(Screen.prototype, "height", "Screen resolution");
-  getter(Screen.prototype, "colorDepth", "Screen color depth");
-  // Sensitive capabilities
-  wrap(Navigator.prototype, "getBattery", "Battery status");
-  if (navigator.permissions) wrap(navigator.permissions, "query", "Permission probing");
-  if (navigator.geolocation) wrap(navigator.geolocation, "getCurrentPosition", "Geolocation request");
-  if (window.RTCPeerConnection) wrap(window.RTCPeerConnection.prototype, "createDataChannel", "WebRTC (local IP) probe");
-  wrap(window, "requestIdleCallback", "__noop"); // touch to keep list stable (ignored below)
-
-  // Passive environment the site can read for free (not "probing", but worth showing)
-  try {
-    window.__pl.env = {
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      language: navigator.language,
-      screen: `${screen.width}x${screen.height}`,
-      viewport: `${innerWidth}x${innerHeight}`,
-      platform: navigator.platform,
-    };
-  } catch {}
-}
-
-/** Read data-collecting form fields from inside the live DOM. */
-function extractFormsInPage() {
-  const found = new Map();
-  const mark = (label, hint) => { if (!found.has(label)) found.set(label, hint); };
-  document.querySelectorAll("input, textarea, select").forEach((el) => {
-    const type = (el.getAttribute("type") || "text").toLowerCase();
-    const hay = [el.name, el.id, el.autocomplete, el.placeholder].join(" ").toLowerCase();
-    if (type === "email" || /email|e-mail/.test(hay)) mark("Email address", "email field");
-    if (type === "password") mark("Password", "password field");
-    if (type === "tel" || /phone|mobile|tel/.test(hay)) mark("Phone number", "phone field");
-    if (/\bname\b|fname|lname|first-?name|last-?name|fullname/.test(hay)) mark("Name", "name field");
-    if (/address|street|city|zip|postal/.test(hay)) mark("Postal address", "address field");
-    if (/card|cc-|credit|cvv|cvc|payment/.test(hay)) mark("Payment / card details", "payment field");
-    if (/dob|birth|bday/.test(hay)) mark("Date of birth", "birthday field");
-    if (type === "search" || /\bsearch\b|\bquery\b/.test(hay)) mark("Search queries", "search field");
-    if (type === "file") mark("Uploaded files", "file upload");
-  });
-  return [...found.entries()].map(([label, hint]) => ({ label, hint }));
-}
-
-export async function deepScan(input) {
-  const url = normalizeUrl(input);
+export async function deepScan(input, guardOptions = {}) {
+  const url = assertScannableUrl(normalizeUrl(input), guardOptions.ports);
+  await resolvePublic(url.hostname, guardOptions);
   const started = Date.now();
-
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-  });
-
+  const guard = await startGuard(guardOptions);
+  let browser;
   try {
+    browser = await puppeteer.launch({
+      headless: true,
+      env: browserEnv(),
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+      args: [
+        `--proxy-server=${guard.url}`, "--proxy-bypass-list=<-loopback>",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        // Recent Chrome warns before opening an http:// address and never loads it.
+        "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
+        "--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage",
+      ],
+    });
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800 });
-    await page.setUserAgent(
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    );
-    await page.evaluateOnNewDocument(fingerprintProbe);
+    await page.evaluateOnNewDocument(installSignalHooks);
 
     const requestUrls = [];
-    page.on("request", (req) => requestUrls.push(req.url()));
+    const observedUrls = [];
+    let failedRequestCount = 0;
+    let mainHost = url.hostname;
+    page.on("request", (req) => {
+      requestUrls.push(req.url());
+      if (req.isNavigationRequest() && req.frame() === page.mainFrame()) mainHost = new URL(req.url()).hostname;
+    });
+    page.on("requestfailed", () => failedRequestCount++);
 
-    // Capture the main document's HTTP status even if navigation later times out
-    // waiting for the (often never-idle) ad network traffic to settle.
     let status = 0;
+    let headers = {};
+    let guarded = null; // set when the network guard refused the page itself
+    let timedOut = false;
     page.on("response", (resp) => {
-      if (!status && resp.url() === url.href && resp.request().resourceType() === "document") {
+      const req = resp.request();
+      const refusal = resp.headers()[GUARD_HEADER] || null;
+      if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
         status = resp.status();
+        headers = resp.headers();
+        guarded = refusal;
       }
+      if (!refusal) observedUrls.push(resp.url());
     });
 
     try {
       const resp = await page.goto(url.href, { waitUntil: "networkidle2", timeout: NAV_TIMEOUT_MS });
       if (resp) status = resp.status();
     } catch (err) {
-      // Even on timeout we keep whatever loaded so far.
-      if (!requestUrls.length) throw new Error(`Could not load ${url.hostname}: ${err.message}`);
+      const reason = guard.codeFor(mainHost);
+      if (reason) throw Object.assign(new Error(`Could not load ${mainHost} (${reason})`), { code: reason });
+      if (err.name !== "TimeoutError") throw new Error(`Could not load ${url.hostname}: ${err.message}`);
+      timedOut = true;
     }
     await new Promise((r) => setTimeout(r, SETTLE_MS));
 
-    // Everything the page actively did / stored.
-    const probe = await page.evaluate(() => ({
-      fp: Array.from((window.__pl && window.__pl.fp) || []).filter((x) => x !== "__noop"),
-      env: (window.__pl && window.__pl.env) || {},
-      localStorage: Object.keys(window.localStorage || {}),
-      sessionStorage: Object.keys(window.sessionStorage || {}),
-    }));
-    const dataFromYou = await page.evaluate(extractFormsInPage);
-    const cookies = (await page.cookies()).map((c) => ({
-      name: c.name,
-      persistent: c.expires > 0,
-      thirdParty: !c.domain.replace(/^\./, "").endsWith(url.hostname.split(".").slice(-2).join(".")),
-      httpOnly: c.httpOnly,
-    }));
+    if (guarded) throw Object.assign(new Error(`Refused to load ${url.hostname} (${guarded})`), { code: guarded });
 
-    const { knownTrackers, otherThirdParty } = classifyTrackers(requestUrls, url.hostname);
+    const title = await page.title().catch(() => "");
+    let scanStatus = responseState(status, title, timedOut, headers);
+    let errorCode = scanStatus === "blocked" ? blockedCode(status, headers) : scanStatus === "failed" ? "http_error" : timedOut ? "navigation_timeout" : null;
+    let finalUrl;
+    try { finalUrl = new URL(page.url()); } catch { finalUrl = url; }
+    if (!["http:", "https:"].includes(finalUrl.protocol)) finalUrl = url;
+
+    // Null means "not measured". Only a usable page replaces it.
+    let evidence = null, dataFromYou = null, cookies = null, knownTrackers = null, otherThirdParty = null, storageKeys = null;
+    if (scanStatus === "complete" || scanStatus === "partial") {
+      const attempt = async (fn) => {
+        try { return await fn(); } catch { scanStatus = "partial"; errorCode ||= "collection_incomplete"; return null; }
+      };
+      evidence = await attempt(() => collectSignals(page));
+      dataFromYou = await attempt(async () => classifyFields(await page.evaluate(collectVisibleFields)));
+      // A fresh browser per scan, so this is every cookie the visit created.
+      cookies = await attempt(async () => describeCookies(await browser.defaultBrowserContext().cookies(), finalUrl.hostname));
+      storageKeys = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]).catch(() => null);
+      const text = await page.evaluate(() => (document.body?.innerText || "").trim()).catch(() => "");
+      if (scanStatus === "complete" && looksLikeChallenge(text, page.frames().map((f) => f.url()))) {
+        scanStatus = "partial";
+        errorCode = "challenge_suspected";
+      }
+      ({ knownTrackers, otherThirdParty } = classifyTrackers(observedUrls.filter((u) => guard.reached(new URL(u).hostname)), finalUrl.hostname));
+    }
 
     const result = {
       mode: "deep",
-      url: url.href,
-      domain: url.hostname,
+      engine: "puppeteer",
+      browser: "chrome",
+      browserVersion: (await browser.version()).replace(/^.*\//, ""),
+      url: finalUrl.href,
+      requestedUrl: url.href,
+      domain: finalUrl.hostname,
+      scanStatus,
+      errorCode,
+      timedOut,
       scannedAt: new Date().toISOString(),
       status,
       knownTrackers,
       otherThirdParty,
       cookies,
       dataFromYou,
-      fingerprinting: probe.fp,
-      environment: probe.env,
-      storageKeys: [...probe.localStorage, ...probe.sessionStorage],
+      signals: evidence?.signals ?? null,
+      unsupportedSignals: evidence?.unsupported ?? null,
+      fingerprinting: evidence && [...new Set(evidence.signals.map((s) => SIGNALS[s.type].label))],
+      environment: evidence?.environment ?? null,
+      storageKeys,
       requestCount: requestUrls.length,
+      failedRequestCount,
       resourceCount: requestUrls.length,
       inlineSignals: [],
+      consentState: "not_interacted",
+      scannerVersion: SCANNER_VERSION,
+      scoreVersion: SCORE_VERSION,
       tookMs: Date.now() - started,
     };
     result.privacyScore = scoreResult(result);
     return result;
   } finally {
-    await browser.close();
+    await browser?.close();
+    await guard.close();
   }
 }

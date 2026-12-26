@@ -1,0 +1,37 @@
+{
+  "browsers": ["chromium", "firefox"],
+  "discovery": {
+    "enabled": true,
+    "seed": null,
+    "nameCheck": { "enabled": true, "servers": ["1.1.1.3", "1.0.0.3"], "testDomain": "nudity.testcategory.com" },
+    "bands": [
+      { "name": "1-1000", "from": 1, "to": 1000, "count": 5 },
+      { "name": "1001-10000", "from": 1001, "to": 10000, "count": 5 },
+      { "name": "10001-100000", "from": 10001, "to": 100000, "count": 5 },
+      { "name": "100001-1000000", "from": 100001, "to": 1000000, "count": 5 }
+    ]
+  },
+  "revisit": { "dailyLimit": 10, "intervalDays": 30 },
+  "reference": { "sites": ["example.com", "wikipedia.org", "vishnugandarapu.in"], "intervalDays": 7 },
+  "visit": { "navigationTimeoutMs": 30000, "observationMs": 5000, "totalTimeoutMs": 90000, "maxBytes": 104857600 },
+  "collection": { "concurrency": 2, "delayBetweenVisitsMs": 5000, "maxAttempts": 2, "queueExpiryDays": 3 },
+  "robots": { "respect": true, "userAgent": "PrivacyLens" },
+  "cooldown": { "failedDays": 7, "blockedDays": 90, "robotsDays": 90, "maxConsecutiveFailures": 3, "maxConsecutiveBlocks": 2 },
+  "export": { "publishSourceRank": false },
+  "validation": {
+    "minimumSample": 10,
+    "trackerDropWarn": 0.4,
+    "trackerDropStop": 0.8,
+    "incompleteRateWarn": 0.5,
+    "incompleteRateStop": 0.9
+  },
+  "kaggle": {
+    "title": "Website Tracker and Cookie Observations",
+    "subtitle": "What websites load, store and ask for, seen by real browsers over time",
+    "slug": "website-privacy-observations",
+    "license": "CC-BY-NC-4.0",
+    "keywords": ["internet", "websites", "beginner"],
+    "statusPolls": 10,
+    "statusPollMs": 15000
+  }
+}

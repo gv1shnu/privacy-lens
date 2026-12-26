@@ -1,13 +1,12 @@
 import * as cheerio from "cheerio";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
-export const trackerDb = JSON.parse(
-  await readFile(join(__dirname, "data", "trackers.json"), "utf8")
-).trackers;
+import { classifyFields } from "./fields.js";
+import { observeNetwork } from "./collectors/network.js";
+import { responseState, blockedCode } from "./status.js";
+import { safeFetch } from "./security/netguard.js";
+import { SCANNER_VERSION, SCORE_VERSION } from "./version.js";
+export { rootDomain } from "./domains.js";
+export { trackerDb } from "./collectors/network.js";
+export { responseState } from "./status.js";
 
 const FETCH_TIMEOUT_MS = 12000;
 const MAX_BYTES = 4 * 1024 * 1024; // 4MB cap
@@ -20,11 +19,6 @@ export function normalizeUrl(input) {
   const u = new URL(raw); // throws if invalid
   if (!/^https?:$/.test(u.protocol)) throw new Error("Only http/https URLs are supported");
   return u;
-}
-
-export function rootDomain(hostname) {
-  const parts = hostname.split(".");
-  return parts.length <= 2 ? hostname : parts.slice(-2).join(".");
 }
 
 /** Pull every external resource URL referenced in the HTML. */
@@ -42,163 +36,106 @@ function extractResourceHosts($, pageUrl) {
   $("script[src]").each((_, el) => add($(el).attr("src")));
   $("img[src]").each((_, el) => add($(el).attr("src")));
   $("iframe[src]").each((_, el) => add($(el).attr("src")));
-  $("link[href]").each((_, el) => add($(el).attr("href")));
+  $('link[rel="stylesheet"][href], link[rel="preload"][href], link[rel="modulepreload"][href], link[rel="preconnect"][href]').each((_, el) => add($(el).attr("href")));
   $("source[src]").each((_, el) => add($(el).attr("src")));
   return [...urls];
 }
 
 /** Detect forms and the kinds of personal data they ask FROM the user. */
 function extractDataFromYou($) {
-  const found = new Map(); // label -> example field
-  const mark = (label, hint) => { if (!found.has(label)) found.set(label, hint); };
-
+  // Static HTML cannot establish computed visibility. Exclude obvious hidden fields.
+  const fields = [];
   $("input, textarea, select").each((_, el) => {
-    const type = ($(el).attr("type") || "text").toLowerCase();
-    const name = ($(el).attr("name") || "").toLowerCase();
-    const id = ($(el).attr("id") || "").toLowerCase();
-    const ac = ($(el).attr("autocomplete") || "").toLowerCase();
-    const ph = ($(el).attr("placeholder") || "").toLowerCase();
-    const hay = `${name} ${id} ${ac} ${ph}`;
-
-    if (type === "email" || /email|e-mail/.test(hay)) mark("Email address", "email field");
-    if (type === "password") mark("Password", "password field");
-    if (type === "tel" || /phone|mobile|tel/.test(hay)) mark("Phone number", "phone field");
-    if (/\bname\b|fname|lname|first-?name|last-?name|fullname/.test(hay)) mark("Name", "name field");
-    if (/address|street|city|zip|postal|state/.test(hay)) mark("Postal address", "address field");
-    if (/card|cc-|credit|cvv|cvc|payment/.test(hay) || ac.includes("cc-")) mark("Payment / card details", "payment field");
-    if (/dob|birth|bday/.test(hay)) mark("Date of birth", "birthday field");
-    if (/company|organization|org\b/.test(hay)) mark("Company / employer", "company field");
-    if (type === "search" || /\bsearch\b|\bquery\b/.test(hay)) mark("Search queries", "search field");
-    if (type === "file") mark("Uploaded files", "file upload");
+    const node = $(el);
+    if (node.is("[hidden], [disabled], [inert]") || node.parents("[hidden], [inert]").length ||
+        /display\s*:\s*none|visibility\s*:\s*hidden/i.test(node.attr("style") || "")) return;
+    fields.push({
+      type: node.attr("type"), name: node.attr("name"), id: node.attr("id"),
+      autocomplete: node.attr("autocomplete"), placeholder: node.attr("placeholder"),
+      label: node.attr("id") ? $("label").filter((_, l) => $(l).attr("for") === node.attr("id")).text() : node.closest("label").text(),
+    });
   });
-
-  return [...found.entries()].map(([label, hint]) => ({ label, hint }));
+  return classifyFields(fields);
 }
 
-/** Classify third-party hosts against the tracker database. */
+/** Classify observed resource URLs, grouped the way the web interface shows them. */
 export function classifyTrackers(resourceUrls, pageHost) {
-  const pageRoot = rootDomain(pageHost);
-  const thirdParty = new Map();   // host -> {host, firstParty:false}
-  const identified = new Map();   // key -> tracker record + sample host
-
-  for (const href of resourceUrls) {
-    let host;
-    try { host = new URL(href).hostname; } catch { continue; }
-    const isFirstParty = rootDomain(host) === pageRoot;
-
-    const hit = trackerDb.find((t) => href.toLowerCase().includes(t.match));
-    if (hit) {
-      const key = hit.owner + "|" + hit.category + "|" + hit.collects;
-      if (!identified.has(key)) identified.set(key, { ...hit, sample: host });
-    } else if (!isFirstParty) {
-      if (!thirdParty.has(host)) thirdParty.set(host, host);
-    }
+  const { observations, otherThirdPartyHosts } = observeNetwork(resourceUrls, pageHost);
+  const grouped = new Map();
+  for (const o of observations) {
+    const key = `${o.provider}|${o.category}|${o.typicalPurpose}`;
+    if (!grouped.has(key)) grouped.set(key, { match: o.matchedRule, owner: o.provider, category: o.category, collects: o.typicalPurpose, sample: o.observedHost });
   }
-  return {
-    knownTrackers: [...identified.values()],
-    otherThirdParty: [...thirdParty.keys()],
-  };
+  return { knownTrackers: [...grouped.values()], otherThirdParty: otherThirdPartyHosts };
 }
 
-/** Parse Set-Cookie response headers. */
+/** Cookie names and lifetimes from Set-Cookie headers. Values are dropped. */
 function parseCookies(headers) {
-  const cookies = [];
-  // Node fetch merges multiple Set-Cookie via getSetCookie() when available.
-  const raw = typeof headers.getSetCookie === "function"
-    ? headers.getSetCookie()
-    : (headers.get("set-cookie") ? [headers.get("set-cookie")] : []);
-  for (const line of raw) {
-    const [pair] = line.split(";");
-    const name = (pair.split("=")[0] || "").trim();
-    if (name) {
-      const persistent = /max-age|expires/i.test(line);
-      cookies.push({ name, persistent });
-    }
-  }
-  return cookies;
+  return [headers["set-cookie"] || []].flat().map((line) => ({
+    name: (line.split(";")[0].split("=")[0] || "").trim(),
+    persistent: /;\s*(max-age|expires)\s*=/i.test(line),
+  })).filter((c) => c.name);
 }
 
-/** Compute a rough privacy score (higher = better). */
+/**
+ * A rough heuristic (higher = fewer matched tracking providers). It is versioned
+ * as SCORE_VERSION and explained in the README. Only complete browser visits get one.
+ */
 export function scoreResult(r) {
+  if (r.scanStatus !== "complete" || r.mode !== "deep") return null;
   let score = 100;
   score -= r.knownTrackers.filter((t) => t.category === "advertising").length * 10;
   score -= r.knownTrackers.filter((t) => t.category === "session-replay").length * 12;
   score -= r.knownTrackers.filter((t) => ["analytics", "marketing", "ab-testing"].includes(t.category)).length * 5;
-  score -= r.otherThirdParty.length * 1.5;
-  score -= r.cookies.filter((c) => c.persistent).length * 2;
-  score -= r.dataFromYou.filter((d) => /Payment|Password/.test(d.label)).length * 3;
-  score -= (r.fingerprinting?.length || 0) * 6;
-  score -= (r.storageKeys?.length || 0) * 0.5;
-  return Math.max(3, Math.min(100, Math.round(score)));
+  // Unclassified hosts, ordinary API calls, forms and storage do not establish
+  // tracking. Keep them in the report without penalizing the score.
+  return Math.max(0, Math.min(100, Math.round(score)));
 }
 
-export async function scanUrl(input) {
+export async function scanUrl(input, guardOptions = {}) {
   const url = normalizeUrl(input);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   let res;
   try {
-    res = await fetch(url.href, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; PrivacyLens/1.0; +https://github.com/)",
-        "Accept": "text/html,application/xhtml+xml",
-      },
+    res = await safeFetch(url.href, {
+      ...guardOptions, timeoutMs: FETCH_TIMEOUT_MS, maxBytes: MAX_BYTES,
+      headers: { "user-agent": `Mozilla/5.0 (compatible; PrivacyLens/${SCANNER_VERSION})`, accept: "text/html,application/xhtml+xml" },
     });
   } catch (err) {
-    clearTimeout(timer);
-    const reason = err.name === "AbortError" ? "The site took too long to respond." : err.message;
-    throw new Error(`Could not fetch ${url.hostname}: ${reason}`);
+    throw Object.assign(new Error(`Could not fetch ${url.hostname}: ${err.message}`), { code: err.code });
   }
-  clearTimeout(timer);
-
-  const cookies = parseCookies(res.headers);
-  const server = res.headers.get("server") || null;
-
-  // Read body with a size cap.
-  const reader = res.body?.getReader?.();
-  let html = "";
-  if (reader) {
-    const decoder = new TextDecoder();
-    let bytes = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.length;
-      html += decoder.decode(value, { stream: true });
-      if (bytes > MAX_BYTES) { try { await reader.cancel(); } catch {} break; }
-    }
-  } else {
-    html = await res.text();
-  }
-
+  const finalUrl = new URL(res.url);
+  const html = res.body.toString("utf8");
   const $ = cheerio.load(html);
-  const resourceUrls = extractResourceHosts($, url.href);
-  const { knownTrackers, otherThirdParty } = classifyTrackers(resourceUrls, url.hostname);
-  const dataFromYou = extractDataFromYou($);
+  const state = responseState(res.status, $("title").first().text(), false, res.headers);
+  // Static HTML never shows everything, so its best possible outcome is partial.
+  const scanStatus = state === "complete" ? "partial" : state;
+  const usable = scanStatus === "partial";
 
-  // Inline pixel/beacon signatures the DOM parse can miss.
-  const lowerHtml = html.toLowerCase();
+  const resourceUrls = usable ? extractResourceHosts($, finalUrl.href) : null;
+  const { knownTrackers, otherThirdParty } = usable
+    ? classifyTrackers(resourceUrls, finalUrl.hostname) : { knownTrackers: null, otherThirdParty: null };
+
+  // Snippets in the HTML suggest a tag is present. They do not show that it ran.
   const inlineSignals = [];
-  if (/gtag\(|googletagmanager/.test(lowerHtml)) inlineSignals.push("Google Analytics / GA4 (inline)");
-  if (/fbq\(|facebook pixel/.test(lowerHtml)) inlineSignals.push("Meta Pixel (inline)");
-  if (/ttq\.|tiktok pixel/.test(lowerHtml)) inlineSignals.push("TikTok Pixel (inline)");
-
-  const result = {
-    url: url.href,
-    domain: url.hostname,
+  if (usable) {
+    if (/\bgtag\(|googletagmanager\.com/i.test(html)) inlineSignals.push("Google tag snippet in HTML");
+    if (/\bfbq\(/i.test(html)) inlineSignals.push("Meta Pixel snippet in HTML");
+    if (/\bttq\.(load|page|track)\b/i.test(html)) inlineSignals.push("TikTok Pixel snippet in HTML");
+  }
+  return {
+    mode: "fast", engine: "static", browser: null,
+    url: finalUrl.href, requestedUrl: url.href, domain: finalUrl.hostname,
     scannedAt: new Date().toISOString(),
-    server,
-    status: res.status,
-    knownTrackers,
-    otherThirdParty,
-    cookies,
-    dataFromYou,
+    server: res.headers.server || null,
+    status: res.status, scanStatus,
+    errorCode: state === "blocked" ? blockedCode(res.status, res.headers) : state === "failed" ? "http_error" : "static_scan",
+    limitations: "A static scan reads the first HTML only. It cannot see script activity, rendered forms or whether a field is visible.",
+    knownTrackers, otherThirdParty,
+    cookies: usable ? parseCookies(res.headers) : null,
+    dataFromYou: usable ? extractDataFromYou($) : null,
+    fingerprinting: null,
     inlineSignals,
-    resourceCount: resourceUrls.length,
+    resourceCount: resourceUrls?.length ?? null,
+    scannerVersion: SCANNER_VERSION, scoreVersion: SCORE_VERSION, privacyScore: null,
   };
-  result.privacyScore = scoreResult(result);
-  return result;
 }

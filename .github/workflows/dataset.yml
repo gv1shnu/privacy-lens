@@ -1,0 +1,78 @@
+name: Dataset
+
+# Nothing runs on the schedule until the repository variable
+# DATASET_SCHEDULE_ENABLED is "true". Nothing is uploaded to Kaggle until
+# PUBLISH_ENABLED is also "true". See "Scheduled publishing" in the README.
+on:
+  schedule:
+    - cron: "30 3 * * *" # 09:00 in India
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload to Kaggle (also needs PUBLISH_ENABLED)
+        type: boolean
+        default: false
+      create:
+        description: Create the private Kaggle dataset (first upload only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One job at a time. A second one waits, so no upload is cut off.
+concurrency:
+  group: dataset
+  cancel-in-progress: false
+
+jobs:
+  dataset:
+    if: github.event_name == 'workflow_dispatch' || vars.DATASET_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER }}
+      KAGGLE_DATASET_SLUG: ${{ vars.KAGGLE_DATASET_SLUG }}
+      PIPELINE_BROWSERS: ${{ vars.PIPELINE_BROWSERS || 'chromium,firefox' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Check settings
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The secret DATABASE_URL is missing. History needs a permanent PostgreSQL database."
+            exit 1
+          fi
+
+      - name: Install the project
+        run: npm ci
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+      - name: Install browsers
+        run: npx playwright install --with-deps ${PIPELINE_BROWSERS//,/ }
+      - name: Allow Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install the Kaggle CLI
+        run: pip install kaggle==2.2.6
+
+      # The Kaggle token is not present while websites are being visited.
+      - name: Discover, scan, export and validate
+        run: npm run pipeline -- run --minutes 75
+
+      - name: Publish to Kaggle
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          PUBLISH_ENABLED: ${{ vars.PUBLISH_ENABLED }}
+          CREATE: ${{ inputs.create && '--create' || '' }}
+        run: npm run pipeline -- publish --publish $CREATE

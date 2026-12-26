@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cookie-observation",
+  "title": "cookie_observations.csv",
+  "description": "One row per cookie present at the end of a visit. Names and values are never published.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cookie_observation_id",
+    "scan_id",
+    "cookie_domain",
+    "third_party",
+    "persistent",
+    "secure",
+    "http_only",
+    "same_site"
+  ],
+  "properties": {
+    "cookie_observation_id": {
+      "type": "string",
+      "description": "Identifier of the observation.",
+      "pattern": "^cookie_[0-9a-f]{20}$"
+    },
+    "scan_id": {
+      "type": "string",
+      "description": "Joins to website_scans.csv.",
+      "pattern": "^scan_[0-9a-f]{20}$"
+    },
+    "cookie_domain": {
+      "type": "string",
+      "description": "Domain the cookie belongs to.",
+      "pattern": "^\\[?[a-z0-9._:-]+\\]?$",
+      "maxLength": 253
+    },
+    "third_party": {
+      "type": "boolean",
+      "description": "Whether that domain differs from the page's registrable domain."
+    },
+    "persistent": {
+      "type": "boolean",
+      "description": "True if the cookie has an expiry date, false if it ends with the session."
+    },
+    "secure": {
+      "type": "boolean",
+      "description": "Secure flag."
+    },
+    "http_only": {
+      "type": "boolean",
+      "description": "HttpOnly flag."
+    },
+    "same_site": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "SameSite setting in lower case. Null if the site is known to have set none. Exact only in Chromium. When a site sets nothing, Firefox can report 'none' and WebKit 'lax'.",
+      "enum": [
+        "strict",
+        "lax",
+        "none",
+        null
+      ]
+    }
+  }
+}

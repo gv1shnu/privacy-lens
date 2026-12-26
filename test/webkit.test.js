@@ -1,0 +1,3 @@
+import { runBrowserSuite } from "./fixtures/browser-suite.js";
+
+runBrowserSuite("webkit");
