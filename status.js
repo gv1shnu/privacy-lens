@@ -1,7 +1,9 @@
 // Decides what a visit's outcome means. Anything other than "complete" has no score.
 export const SCAN_STATUSES = ["complete", "partial", "blocked", "failed", "unsupported"];
 
-const CHALLENGE_TITLE = /^(access denied|just a moment|attention required|verify (that )?you are human|are you a robot|security check|request blocked|pardon our interruption)([ .!?|–—-]|$)/i;
+// Titles used by the common bot checks. Some of them answer with HTTP 200.
+const CHALLENGE_TITLE = /^(access denied|access to this page has been denied|attention required|are you a (human|robot)|bot verification|checking your browser|client challenge|human verification|just a moment|pardon our interruption|request blocked|robot or human|security check|vercel security checkpoint|verify (that )?you are human)([ .!?|–—-]|$)/i;
+const CHALLENGE_TEXT = /captcha|enable javascript|not a robot|unusual traffic|verify(ing)? (that )?you are (a )?human/i;
 const CHALLENGE_FRAME = /^https:\/\/(challenges\.cloudflare\.com|[a-z0-9-]+\.hcaptcha\.com|geo\.captcha-delivery\.com)\//;
 
 export function responseState(status, title = "", timedOut = false, headers = {}) {
@@ -20,11 +22,11 @@ export function blockedCode(status, headers = {}) {
 }
 
 /**
- * A nearly empty page that mostly shows a challenge widget is probably an
- * interstitial, but that is a guess. Report it as uncertain, never as clean.
+ * A nearly empty page that shows a challenge widget or talks about one is probably
+ * an interstitial, but that is a guess. Report it as uncertain, never as clean.
  */
-export function looksLikeChallenge(textLength, frameUrls) {
-  return textLength < 300 && frameUrls.some((u) => CHALLENGE_FRAME.test(u));
+export function looksLikeChallenge(text, frameUrls) {
+  return text.length < 300 && (CHALLENGE_TEXT.test(text) || frameUrls.some((u) => CHALLENGE_FRAME.test(u)));
 }
 
 export const ERROR_REASONS = {

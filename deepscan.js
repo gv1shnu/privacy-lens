@@ -2,7 +2,7 @@
 import { browserEnv } from "./browsers/env.js";
 import puppeteer from "puppeteer";
 import { normalizeUrl, classifyTrackers, scoreResult } from "./scanner.js";
-import { responseState, blockedCode } from "./status.js";
+import { responseState, blockedCode, looksLikeChallenge } from "./status.js";
 import { classifyFields, collectVisibleFields } from "./fields.js";
 import { describeCookies } from "./collectors/cookies.js";
 import { SIGNALS, installSignalHooks, collectSignals } from "./collectors/signals.js";
@@ -91,6 +91,11 @@ export async function deepScan(input, guardOptions = {}) {
       // A fresh browser per scan, so this is every cookie the visit created.
       cookies = await attempt(async () => describeCookies(await browser.defaultBrowserContext().cookies(), finalUrl.hostname));
       storageKeys = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]).catch(() => null);
+      const text = await page.evaluate(() => (document.body?.innerText || "").trim()).catch(() => "");
+      if (scanStatus === "complete" && looksLikeChallenge(text, page.frames().map((f) => f.url()))) {
+        scanStatus = "partial";
+        errorCode = "challenge_suspected";
+      }
       ({ knownTrackers, otherThirdParty } = classifyTrackers(observedUrls.filter((u) => guard.reached(new URL(u).hostname)), finalUrl.hostname));
     }
 

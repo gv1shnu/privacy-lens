@@ -88,7 +88,7 @@ export function runBrowserSuite(browser) {
       });
       await t.test("blocked, challenge, error and non-page responses have nulls and no score", async () => {
         for (const [path, status, code] of [
-          ["/blocked", "blocked", "access_denied"], ["/challenge", "blocked", "challenge_page"],
+          ["/blocked", "blocked", "access_denied"], ["/challenge", "blocked", "challenge_page"], ["/challenge-200", "blocked", "challenge_page"],
           ["/error", "failed", "http_error"], ["/pdf", "unsupported", "not_html"],
         ]) {
           const r = await visit(path);
@@ -97,8 +97,10 @@ export function runBrowserSuite(browser) {
         }
       });
       await t.test("a suspected challenge is partial, not clean", async () => {
-        const r = await visit("/maybe-challenge");
-        assert.deepEqual([r.scanStatus, r.errorCode, r.privacyScore], ["partial", "challenge_suspected", null]);
+        for (const path of ["/maybe-challenge", "/captcha-text"]) {
+          const r = await visit(path);
+          assert.deepEqual([r.scanStatus, r.errorCode, r.privacyScore], ["partial", "challenge_suspected", null], path);
+        }
       });
       await t.test("timeouts are failed or partial", async () => {
         const none = await visit("/hang", { navigationTimeoutMs: 1500 });

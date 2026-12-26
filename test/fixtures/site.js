@@ -28,6 +28,8 @@ const PAGES = {
     <label for=e>Email address</label><input id=e type=email><input autocomplete=cc-number>`),
   "/blocked": { status: 403, ...html("no", "") },
   "/challenge": { body: "<title>Just a moment...</title>" },
+  "/challenge-200": { body: "<title>Client Challenge</title>Enter the characters seen in the image below" },
+  "/captcha-text": { body: "<title>Shop</title>Please solve the CAPTCHA to go on" },
   "/maybe-challenge": { body: '<title>Shop</title><iframe src="https://challenges.cloudflare.com/x"></iframe>' },
   "/error": { status: 503, ...html("down") },
   "/pdf": { body: "{}", type: "application/json" },

@@ -67,6 +67,7 @@ test("the original Puppeteer scanner keeps working behind the network guard", as
     const blocked = await scan("/blocked");
     assert.equal(blocked.scanStatus, "blocked");
     assert.deepEqual([blocked.privacyScore, blocked.knownTrackers, blocked.cookies], [null, null, null]);
+    assert.equal((await scan("/captcha-text")).errorCode, "challenge_suspected");
     await assert.rejects(scan("/redirect-metadata"), (err) => err.code === "prohibited_address");
     assert.ok(!site.hits.some((h) => h.startsWith("169.254")));
   } finally { await site.close(); }

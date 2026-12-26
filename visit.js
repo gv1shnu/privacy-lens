@@ -128,12 +128,12 @@ export async function visitSite(input, options = {}) {
     result.forms = await collect("forms", () => collectForms(page));
     result.cookies = await collect("cookies", async () => describeCookies(await visit.cookies(), finalUrl.hostname));
     result.network = { ...observeNetwork(responses.filter((u) => guard.reached(hostOf(u))), finalUrl.hostname), requestCount, failedRequestCount, guardRefusals: guard.refusals() };
-    result.textLength = await within(page.evaluate(() => (document.body?.innerText || "").trim().length), 5000, "text").catch(() => null);
-    const { textLength } = result;
+    const text = await within(page.evaluate(() => (document.body?.innerText || "").trim()), 5000, "text").catch(() => null);
+    result.textLength = text?.length ?? null;
 
     if (expired) throw new Error("visit expired");
     if (guard.limitExceeded) return finish("partial", "byte_limit");
-    if (textLength !== null && looksLikeChallenge(textLength, page.frames().map((f) => f.url()))) return finish("partial", "challenge_suspected");
+    if (text !== null && looksLikeChallenge(text, page.frames().map((f) => f.url()))) return finish("partial", "challenge_suspected");
     if (state === "partial") return finish("partial", "navigation_timeout");
     if (result.collectionErrors.some((e) => e !== "signals_in_some_frames")) return finish("partial", "collection_incomplete");
 
