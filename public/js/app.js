@@ -54,28 +54,88 @@ function message(html) {
   results.append(el("section", "card message", html));
 }
 
+const POLL_MS = 2000;
+let current = 0; // Goes up with every new scan, so an older one stops updating the page.
+
+async function api(path, options) {
+  const r = await fetch(path, options);
+  const data = await r.json();
+  if (!data.ok) throw Object.assign(new Error(data.error || "Scan failed"), { answered: true });
+  return data.scan;
+}
+
 async function run(value) {
   const q = (value || "").trim();
   if (!q) return;
-  const deep = deepToggle.checked;
-  message(
-    `<p class="loading">Scanning <strong>${esc(q)}</strong>…</p>
-     <p class="loading-sub">${deep ? "Deep scan — loading the page in a real browser and watching what it does. This can take 15–40 seconds." : "Static scan — reading the initial HTML."}</p>
-     <div class="spinner"></div>`
-  );
+  const mine = ++current;
+  const body = { url: q };
+  if (!deepToggle.checked) body.mode = "fast";
+  else if (browserSelect.value) body.browser = browserSelect.value;
+  progress(q, "Sending the request…");
   try {
-    const r = await fetch(`/api/scan?url=${encodeURIComponent(q)}${deep ? (browserSelect.value ? `&browser=${encodeURIComponent(browserSelect.value)}` : "") : "&mode=fast"}`);
-    const data = await r.json();
-    if (!data.ok) throw new Error(data.error || "Scan failed");
-    render(data.result);
+    const scan = await api("/api/scans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (mine !== current) return;
+    // The address keeps the scan, so a refresh finds it again.
+    history.replaceState(null, "", `#scan=${scan.id}`);
+    await follow(scan, mine);
   } catch (err) {
-    message(
-      `<p><strong>Couldn't scan that site.</strong></p>
-       <p>${esc(err.message)}</p>
-       <p class="loading-sub">Some sites block automated requests, or the URL may be unreachable.</p>`
-    );
+    if (mine === current) showError(err);
   }
 }
+
+function progress(name, text) {
+  message(
+    `<p class="loading">Scanning <strong>${esc(name)}</strong></p>
+     <p class="loading-sub">${esc(text)}</p>
+     <div class="spinner"></div>`
+  );
+}
+
+async function follow(scan, mine) {
+  let shown = "";
+  let misses = 0;
+  while (mine === current) {
+    if (scan.state === "done") return render(scan.result);
+    if (scan.state === "failed") throw new Error(scan.error);
+    const text = scan.state === "waiting"
+      ? `Waiting. ${scan.ahead === 1 ? "1 scan is" : `${scan.ahead} scans are`} ahead of yours. Keep this page open.`
+      : "Scanning now. This often takes 10 to 40 seconds, and longer for heavy pages.";
+    if (text !== shown) progress(scan.label, text);
+    shown = text;
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    if (mine !== current) return;
+    try {
+      scan = await api(`/api/scans/${scan.id}`);
+      misses = 0;
+    } catch (err) {
+      // A short network break should not lose the scan.
+      if (err.answered || ++misses >= 10) throw err;
+    }
+  }
+}
+
+function showError(err) {
+  message(
+    `<p><strong>Couldn't scan that site.</strong></p>
+     <p>${esc(err.message)}</p>
+     <p class="loading-sub">Some sites block automated requests, or the URL may be unreachable.</p>`
+  );
+}
+
+async function resume() {
+  const id = location.hash.match(/^#scan=([\w-]+)$/)?.[1];
+  if (!id) return;
+  const mine = ++current;
+  try {
+    const scan = await api(`/api/scans/${id}`);
+    if (mine !== current) return;
+    input.value = scan.label;
+    await follow(scan, mine);
+  } catch (err) {
+    if (mine === current) showError(err);
+  }
+}
+resume();
 
 function scoreColor(s) {
   if (s >= 70) return "var(--good)";
