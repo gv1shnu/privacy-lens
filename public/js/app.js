@@ -75,7 +75,8 @@ function scoreColor(s) {
 function render(res) {
   results.innerHTML = "";
   const card = el("section", "card site-report");
-  const color = scoreColor(res.privacyScore);
+  const hasScore = Number.isFinite(res.privacyScore);
+  const color = hasScore ? scoreColor(res.privacyScore) : "var(--mid)";
   const modeLabel = res.mode === "deep" ? "Deep scan" : "Static scan";
 
   const trackerCount = res.knownTrackers.length;
@@ -89,13 +90,20 @@ function render(res) {
          <h2 class="site-name">${esc(res.domain)}</h2>
          <p class="site-meta">${modeLabel} · ${res.requestCount ?? res.resourceCount} requests · ${res.tookMs ?? "?"} ms</p>
        </div>
-       <div class="score-ring" style="border-color:${color}" title="Privacy score (higher is better)">
+       ${hasScore ? `<div class="score-ring" style="border-color:${color}" title="Heuristic score based on matched provider categories">
          <span class="score-value">${res.privacyScore}</span>
          <span class="score-label">/100</span>
-       </div>`
+       </div>` : `<span class="notice">No score</span>`}`
     )
   );
 
+  if (res.scanStatus !== "complete") {
+    card.append(el("p", "notice", `Scan status: ${esc(res.scanStatus || "unknown")}. Results may be incomplete. No score is available.`));
+  }
+  if (["blocked", "failed"].includes(res.scanStatus)) {
+    results.append(card);
+    return;
+  }
   if (res.degraded) {
     card.append(el("p", "notice", esc(res.degraded)));
   }
@@ -104,12 +112,12 @@ function render(res) {
     el(
       "p",
       "site-summary",
-      `Found <strong>${trackerCount}</strong> known tracker${trackerCount === 1 ? "" : "s"}` +
+      `Found <strong>${trackerCount}</strong> matched provider rule${trackerCount === 1 ? "" : "s"}` +
         (adTrackers ? ` (<strong>${adTrackers}</strong> advertising)` : "") +
         `, <strong>${res.otherThirdParty.length}</strong> third-party host${res.otherThirdParty.length === 1 ? "" : "s"} contacted, ` +
         `<strong>${res.cookies.length}</strong> cookie${res.cookies.length === 1 ? "" : "s"}` +
         ((res.fingerprinting && res.fingerprinting.length)
-          ? `, and <strong>${res.fingerprinting.length}</strong> device-fingerprinting probe${res.fingerprinting.length === 1 ? "" : "s"}`
+          ? `, and <strong>${res.fingerprinting.length}</strong> browser API signal${res.fingerprinting.length === 1 ? "" : "s"}`
           : "") +
         `.`
     )
@@ -119,8 +127,8 @@ function render(res) {
   if (res.fingerprinting && res.fingerprinting.length) {
     card.append(
       groupCard(
-        "Fingerprinting the site ran on you",
-        "Browser APIs the page actively called to identify your device",
+        "Observed browser API calls",
+        "These calls can have ordinary uses and do not prove fingerprinting",
         res.fingerprinting.map((f) => `<li><strong>${esc(f)}</strong></li>`),
         "highlight full"
       )
@@ -139,8 +147,8 @@ function render(res) {
 
   grid.append(
     groupCard(
-      "Trackers profiling you",
-      "Third-party trackers identified by the database",
+      "Matched provider endpoints",
+      "Database matches and typical purposes; actual data use is unverified",
       res.knownTrackers.map((t) => {
         const label = CAT_LABELS[t.category] || t.category;
         return `<li><span><strong>${esc(t.owner)}</strong> — ${esc(label)}<br>
@@ -151,7 +159,7 @@ function render(res) {
 
   grid.append(
     groupCard(
-      "Collected from you",
+      "Requested form fields",
       "Data the page's forms ask you to enter",
       (res.dataFromYou || []).map(
         (d) => `<li><strong>${esc(d.label)}</strong> <span class="dim">(${esc(d.hint)})</span></li>`
@@ -162,7 +170,7 @@ function render(res) {
   grid.append(
     groupCard(
       "Cookies set",
-      "Stored on your browser after loading the page",
+      "Cookies present in the scan browser after loading the page",
       (res.cookies || []).slice(0, 40).map(
         (c) =>
           `<li>${esc(c.name)} <span class="dim">${c.thirdParty ? "third-party · " : ""}${c.persistent ? "persistent" : "session"}</span></li>`

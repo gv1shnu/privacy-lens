@@ -1,6 +1,6 @@
 # Puppeteer needs a real Chromium + system libraries, so we use a Docker image
 # rather than a plain Node buildpack. Works on Railway and Render.
-FROM node:20-slim
+FROM node:24-bookworm-slim
 
 # System libraries Chromium needs to run headless.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -15,8 +15,8 @@ WORKDIR /app
 
 # Install deps first (better layer caching). The postinstall step downloads
 # Chromium into ./.cache/puppeteer via .puppeteerrc.cjs.
-COPY package.json .puppeteerrc.cjs ./
-RUN npm install --omit=dev
+COPY package.json package-lock.json .puppeteerrc.cjs ./
+RUN npm ci --omit=dev && npx puppeteer browsers install chrome
 
 COPY . .
 

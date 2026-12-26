@@ -84,3 +84,30 @@ reliably provide. The included **`Dockerfile`** handles this.
 
 <img width="1888" height="1432" alt="image" src="https://github.com/user-attachments/assets/e5ec63c4-49fc-43ba-a176-dbe2053bbb1e" />
 
+
+
+## Accuracy and verification
+
+Run `npm test` with Node 22.12 or newer and Puppeteer's Chrome installed.
+If the browser is missing, run `npx puppeteer browsers install chrome`.
+The tests include controlled browser visits, a blocked response, an embedded
+third-party cookie, and checks for hostname and form false positives.
+
+Deep scans classify URLs that returned browser responses, using hostname
+boundaries and explicit path rules. First-party classification uses the Public
+Suffix List, including private suffixes. Browser-context cookies include cookies
+available to the scan browser, subject to its cookie policy. Cookie values are
+never returned.
+
+Browser API calls are reported as signals. They can have ordinary uses and
+cannot establish fingerprinting by themselves. The scanner snapshots its own
+environment before installing hooks. Static scans cannot reliably determine
+computed field visibility or see JavaScript activity.
+
+A score is available only for completed deep scans. It is a heuristic based on
+matched provider categories, and does not establish what data was transmitted
+or how it was used. Blocked, failed, timed-out and static scans have no score.
+A completed scan describes one browser visit. Consent choices, location,
+browser policies, delayed requests and access restrictions can change results.
+Some sites will refuse automated visits. The scanner reports detected blocks
+and cannot guarantee access or complete detection.

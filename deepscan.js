@@ -1,5 +1,7 @@
 import puppeteer from "puppeteer";
-import { normalizeUrl, classifyTrackers, scoreResult } from "./scanner.js";
+import { normalizeUrl, classifyTrackers, scoreResult, responseState } from "./scanner.js";
+import { classifyFields, collectVisibleFields } from "./fields.js";
+import { isThirdParty } from "./domains.js";
 
 const NAV_TIMEOUT_MS = 25000;
 const SETTLE_MS = 2500; // let late-firing trackers/pixels run after load
@@ -10,7 +12,18 @@ const SETTLE_MS = 2500; // let late-firing trackers/pixels run after load
  * so we can report what the site actively learns about the visitor in real time.
  */
 function fingerprintProbe() {
-  window.__pl = { fp: new Set(), env: {} };
+  // Snapshot the scanner's environment before installing any hooks.
+  let env = {};
+  try {
+    env = {
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      language: navigator.language,
+      screen: `${screen.width}x${screen.height}`,
+      viewport: `${innerWidth}x${innerHeight}`,
+      platform: navigator.platform,
+    };
+  } catch {}
+  window.__pl = { fp: new Set(), env };
   const mark = (label) => window.__pl.fp.add(label);
   const wrap = (obj, name, label) => {
     try {
@@ -28,15 +41,15 @@ function fingerprintProbe() {
   };
 
   // Canvas fingerprinting
-  wrap(HTMLCanvasElement.prototype, "toDataURL", "Canvas image fingerprint");
-  wrap(HTMLCanvasElement.prototype, "toBlob", "Canvas image fingerprint");
+  wrap(HTMLCanvasElement.prototype, "toDataURL", "Canvas image export");
+  wrap(HTMLCanvasElement.prototype, "toBlob", "Canvas image export");
   wrap(CanvasRenderingContext2D.prototype, "getImageData", "Canvas pixel readback");
   // WebGL (GPU) fingerprinting
-  if (window.WebGLRenderingContext) wrap(WebGLRenderingContext.prototype, "getParameter", "WebGL / GPU fingerprint");
-  if (window.WebGL2RenderingContext) wrap(WebGL2RenderingContext.prototype, "getParameter", "WebGL / GPU fingerprint");
+  if (window.WebGLRenderingContext) wrap(WebGLRenderingContext.prototype, "getParameter", "WebGL parameter read");
+  if (window.WebGL2RenderingContext) wrap(WebGL2RenderingContext.prototype, "getParameter", "WebGL parameter read");
   // Audio fingerprinting
-  if (window.OfflineAudioContext) wrap(OfflineAudioContext.prototype, "createDynamicsCompressor", "Audio fingerprint");
-  if (window.AudioContext) wrap(AudioContext.prototype, "createOscillator", "Audio fingerprint");
+  if (window.OfflineAudioContext) wrap(OfflineAudioContext.prototype, "createDynamicsCompressor", "Audio processing API");
+  if (window.AudioContext) wrap(AudioContext.prototype, "createOscillator", "Audio processing API");
   // Device / hardware probing
   getter(Navigator.prototype, "hardwareConcurrency", "CPU core count");
   getter(Navigator.prototype, "deviceMemory", "Device memory size");
@@ -50,39 +63,7 @@ function fingerprintProbe() {
   wrap(Navigator.prototype, "getBattery", "Battery status");
   if (navigator.permissions) wrap(navigator.permissions, "query", "Permission probing");
   if (navigator.geolocation) wrap(navigator.geolocation, "getCurrentPosition", "Geolocation request");
-  if (window.RTCPeerConnection) wrap(window.RTCPeerConnection.prototype, "createDataChannel", "WebRTC (local IP) probe");
-  wrap(window, "requestIdleCallback", "__noop"); // touch to keep list stable (ignored below)
-
-  // Passive environment the site can read for free (not "probing", but worth showing)
-  try {
-    window.__pl.env = {
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      language: navigator.language,
-      screen: `${screen.width}x${screen.height}`,
-      viewport: `${innerWidth}x${innerHeight}`,
-      platform: navigator.platform,
-    };
-  } catch {}
-}
-
-/** Read data-collecting form fields from inside the live DOM. */
-function extractFormsInPage() {
-  const found = new Map();
-  const mark = (label, hint) => { if (!found.has(label)) found.set(label, hint); };
-  document.querySelectorAll("input, textarea, select").forEach((el) => {
-    const type = (el.getAttribute("type") || "text").toLowerCase();
-    const hay = [el.name, el.id, el.autocomplete, el.placeholder].join(" ").toLowerCase();
-    if (type === "email" || /email|e-mail/.test(hay)) mark("Email address", "email field");
-    if (type === "password") mark("Password", "password field");
-    if (type === "tel" || /phone|mobile|tel/.test(hay)) mark("Phone number", "phone field");
-    if (/\bname\b|fname|lname|first-?name|last-?name|fullname/.test(hay)) mark("Name", "name field");
-    if (/address|street|city|zip|postal/.test(hay)) mark("Postal address", "address field");
-    if (/card|cc-|credit|cvv|cvc|payment/.test(hay)) mark("Payment / card details", "payment field");
-    if (/dob|birth|bday/.test(hay)) mark("Date of birth", "birthday field");
-    if (type === "search" || /\bsearch\b|\bquery\b/.test(hay)) mark("Search queries", "search field");
-    if (type === "file") mark("Uploaded files", "file upload");
-  });
-  return [...found.entries()].map(([label, hint]) => ({ label, hint }));
+  if (window.RTCPeerConnection) wrap(window.RTCPeerConnection.prototype, "createDataChannel", "WebRTC data channel");
 }
 
 export async function deepScan(input) {
@@ -103,14 +84,19 @@ export async function deepScan(input) {
     await page.evaluateOnNewDocument(fingerprintProbe);
 
     const requestUrls = [];
+    const observedUrls = [];
+    let failedRequestCount = 0;
     page.on("request", (req) => requestUrls.push(req.url()));
+    page.on("requestfailed", () => failedRequestCount++);
 
-    // Capture the main document's HTTP status even if navigation later times out
-    // waiting for the (often never-idle) ad network traffic to settle.
     let status = 0;
+    let timedOut = false;
     page.on("response", (resp) => {
-      if (!status && resp.url() === url.href && resp.request().resourceType() === "document") {
+      const req = resp.request();
+      if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
         status = resp.status();
+      } else {
+        observedUrls.push(resp.url());
       }
     });
 
@@ -118,32 +104,53 @@ export async function deepScan(input) {
       const resp = await page.goto(url.href, { waitUntil: "networkidle2", timeout: NAV_TIMEOUT_MS });
       if (resp) status = resp.status();
     } catch (err) {
-      // Even on timeout we keep whatever loaded so far.
-      if (!requestUrls.length) throw new Error(`Could not load ${url.hostname}: ${err.message}`);
+      if (err.name !== "TimeoutError") throw new Error(`Could not load ${url.hostname}: ${err.message}`);
+      timedOut = true;
     }
     await new Promise((r) => setTimeout(r, SETTLE_MS));
 
-    // Everything the page actively did / stored.
-    const probe = await page.evaluate(() => ({
-      fp: Array.from((window.__pl && window.__pl.fp) || []).filter((x) => x !== "__noop"),
-      env: (window.__pl && window.__pl.env) || {},
-      localStorage: Object.keys(window.localStorage || {}),
-      sessionStorage: Object.keys(window.sessionStorage || {}),
-    }));
-    const dataFromYou = await page.evaluate(extractFormsInPage);
-    const cookies = (await page.cookies()).map((c) => ({
-      name: c.name,
-      persistent: c.expires > 0,
-      thirdParty: !c.domain.replace(/^\./, "").endsWith(url.hostname.split(".").slice(-2).join(".")),
-      httpOnly: c.httpOnly,
-    }));
+    const title = await page.title().catch(() => "");
+    const scanStatus = responseState(status, title, timedOut);
+    let finalUrl;
+    try { finalUrl = new URL(page.url()); } catch { finalUrl = url; }
+    if (!["http:", "https:"].includes(finalUrl.protocol)) finalUrl = url;
 
-    const { knownTrackers, otherThirdParty } = classifyTrackers(requestUrls, url.hostname);
+    let probe = { fp: [], env: {}, localStorage: [], sessionStorage: [] };
+    let dataFromYou = [];
+    let cookies = [];
+    let knownTrackers = [];
+    let otherThirdParty = [];
+    if (scanStatus === "complete" || scanStatus === "partial") {
+      const signals = new Set();
+      for (const frame of page.frames()) {
+        const fp = await frame.evaluate(() => Array.from(window.__pl?.fp || [])).catch(() => null);
+        if (fp) fp.forEach((signal) => signals.add(signal));
+      }
+      const mainProbe = await page.evaluate(() => {
+        let localStorage = [], sessionStorage = [];
+        try { localStorage = Object.keys(window.localStorage); } catch {}
+        try { sessionStorage = Object.keys(window.sessionStorage); } catch {}
+        return { env: window.__pl?.env || {}, localStorage, sessionStorage };
+      }).catch(() => ({ env: {}, localStorage: [], sessionStorage: [] }));
+      probe = { ...mainProbe, fp: [...signals] };
+      const fields = await page.evaluate(collectVisibleFields).catch(() => []);
+      dataFromYou = classifyFields(fields);
+      // Each scan uses a fresh browser, so this includes cookies from embedded
+      // origins as well as the top-level page. Never return cookie values.
+      cookies = (await browser.defaultBrowserContext().cookies()).map((c) => ({
+        name: c.name, domain: c.domain, persistent: c.expires > 0,
+        thirdParty: isThirdParty(c.domain, finalUrl.hostname), httpOnly: c.httpOnly,
+      }));
+      ({ knownTrackers, otherThirdParty } = classifyTrackers(observedUrls, finalUrl.hostname));
+    }
 
     const result = {
       mode: "deep",
-      url: url.href,
-      domain: url.hostname,
+      url: finalUrl.href,
+      requestedUrl: url.href,
+      domain: finalUrl.hostname,
+      scanStatus,
+      timedOut,
       scannedAt: new Date().toISOString(),
       status,
       knownTrackers,
@@ -154,6 +161,7 @@ export async function deepScan(input) {
       environment: probe.env,
       storageKeys: [...probe.localStorage, ...probe.sessionStorage],
       requestCount: requestUrls.length,
+      failedRequestCount,
       resourceCount: requestUrls.length,
       inlineSignals: [],
       tookMs: Date.now() - started,
