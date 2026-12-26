@@ -1,7 +1,18 @@
 const form = document.getElementById("searchForm");
 const input = document.getElementById("searchInput");
 const deepToggle = document.getElementById("deepToggle");
+const browserSelect = document.getElementById("browserSelect");
 const results = document.getElementById("results");
+
+// Offer only the engines this server can really run.
+fetch("/api/browsers")
+  .then((r) => r.json())
+  .then(({ installed }) => {
+    for (const name of installed) browserSelect.append(new Option(name[0].toUpperCase() + name.slice(1), name));
+    browserSelect.closest("label").hidden = !installed.length;
+  })
+  .catch(() => {});
+deepToggle.addEventListener("change", () => { browserSelect.disabled = !deepToggle.checked; });
 
 const CAT_LABELS = {
   advertising: "Advertising / retargeting",
@@ -53,7 +64,7 @@ async function run(value) {
      <div class="spinner"></div>`
   );
   try {
-    const r = await fetch(`/api/scan?url=${encodeURIComponent(q)}${deep ? "" : "&mode=fast"}`);
+    const r = await fetch(`/api/scan?url=${encodeURIComponent(q)}${deep ? (browserSelect.value ? `&browser=${encodeURIComponent(browserSelect.value)}` : "") : "&mode=fast"}`);
     const data = await r.json();
     if (!data.ok) throw new Error(data.error || "Scan failed");
     render(data.result);
@@ -77,10 +88,14 @@ function render(res) {
   const card = el("section", "card site-report");
   const hasScore = Number.isFinite(res.privacyScore);
   const color = hasScore ? scoreColor(res.privacyScore) : "var(--mid)";
-  const modeLabel = res.mode === "deep" ? "Deep scan" : "Static scan";
+  const modeLabel = res.mode === "deep"
+    ? `Deep scan · ${[res.browser, res.browserVersion].filter(Boolean).join(" ")}`
+    : "Static scan";
+  // Blocked and failed visits measured nothing, so they show no counts at all.
+  const measured = Array.isArray(res.knownTrackers);
 
-  const trackerCount = res.knownTrackers.length;
-  const adTrackers = res.knownTrackers.filter((t) => t.category === "advertising").length;
+  const trackerCount = measured ? res.knownTrackers.length : 0;
+  const adTrackers = (res.knownTrackers || []).filter((t) => t.category === "advertising").length;
 
   card.append(
     el(
@@ -88,7 +103,7 @@ function render(res) {
       "report-head",
       `<div>
          <h2 class="site-name">${esc(res.domain)}</h2>
-         <p class="site-meta">${modeLabel} · ${res.requestCount ?? res.resourceCount} requests · ${res.tookMs ?? "?"} ms</p>
+         <p class="site-meta">${esc(modeLabel)}${measured ? ` · ${res.requestCount ?? res.resourceCount} requests` : ""} · ${res.tookMs ?? "?"} ms</p>
        </div>
        ${hasScore ? `<div class="score-ring" style="border-color:${color}" title="Heuristic score based on matched provider categories">
          <span class="score-value">${res.privacyScore}</span>
@@ -98,9 +113,9 @@ function render(res) {
   );
 
   if (res.scanStatus !== "complete") {
-    card.append(el("p", "notice", `Scan status: ${esc(res.scanStatus || "unknown")}. Results may be incomplete. No score is available.`));
+    card.append(el("p", "notice", `<strong>Scan status: ${esc(res.scanStatus || "unknown")}.</strong> ${esc(res.statusReason || "")} ${measured ? "The findings below may be incomplete." : "Nothing was measured, so there are no findings to show."} No score is available.`));
   }
-  if (["blocked", "failed"].includes(res.scanStatus)) {
+  if (!measured) {
     results.append(card);
     return;
   }
@@ -115,7 +130,7 @@ function render(res) {
       `Found <strong>${trackerCount}</strong> matched provider rule${trackerCount === 1 ? "" : "s"}` +
         (adTrackers ? ` (<strong>${adTrackers}</strong> advertising)` : "") +
         `, <strong>${res.otherThirdParty.length}</strong> third-party host${res.otherThirdParty.length === 1 ? "" : "s"} contacted, ` +
-        `<strong>${res.cookies.length}</strong> cookie${res.cookies.length === 1 ? "" : "s"}` +
+        `${res.cookies ? `<strong>${res.cookies.length}</strong> cookie${res.cookies.length === 1 ? "" : "s"}` : "cookies not measured"}` +
         ((res.fingerprinting && res.fingerprinting.length)
           ? `, and <strong>${res.fingerprinting.length}</strong> browser API signal${res.fingerprinting.length === 1 ? "" : "s"}`
           : "") +
@@ -143,6 +158,10 @@ function render(res) {
     card.append(groupCard("What it can read about you", "Values exposed to any script on the page", envRows, "env full"));
   }
 
+  if (res.unsupportedSignals?.length) {
+    card.append(el("p", "policy-link", `This browser does not offer ${res.unsupportedSignals.length} of the watched browser features, so calls to them could not be observed.`));
+  }
+
   const grid = el("div", "category-grid");
 
   grid.append(
@@ -161,7 +180,7 @@ function render(res) {
     groupCard(
       "Requested form fields",
       "Data the page's forms ask you to enter",
-      (res.dataFromYou || []).map(
+      (res.dataFromYou || null)?.map(
         (d) => `<li><strong>${esc(d.label)}</strong> <span class="dim">(${esc(d.hint)})</span></li>`
       )
     )
@@ -171,7 +190,7 @@ function render(res) {
     groupCard(
       "Cookies set",
       "Cookies present in the scan browser after loading the page",
-      (res.cookies || []).slice(0, 40).map(
+      (res.cookies || null)?.slice(0, 40).map(
         (c) =>
           `<li>${esc(c.name)} <span class="dim">${c.thirdParty ? "third-party · " : ""}${c.persistent ? "persistent" : "session"}</span></li>`
       )
@@ -205,6 +224,12 @@ function render(res) {
 }
 
 function groupCard(title, desc, items, extra = "") {
+  // Null means the scan could not measure this, which is different from none.
+  if (!items) {
+    const unknown = el("div", `category empty ${extra}`);
+    unknown.append(el("h3", null, esc(title)), el("p", "cat-desc", esc(desc)), el("p", "none", "Not measured"));
+    return unknown;
+  }
   const wrap = el("div", `category ${extra}` + (items.length ? "" : " empty"));
   wrap.append(el("h3", null, `${esc(title)}<span class="count">${items.length}</span>`));
   wrap.append(el("p", "cat-desc", esc(desc)));

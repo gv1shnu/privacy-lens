@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { rootDomain, isThirdParty, matchesTracker } from "../domains.js";
 import { classifyFields } from "../fields.js";
 import { classifyTrackers, responseState, scoreResult, scanUrl } from "../scanner.js";
 import { deepScan } from "../deepscan.js";
+import { startFixture } from "./fixtures/site.js";
 
 test("registrable domains respect public and private suffixes", () => {
   assert.equal(rootDomain("ads.example.co.in"), "example.co.in");
@@ -27,6 +27,11 @@ test("tracker rules match host boundaries and explicit paths only", () => {
 
 test("field classification avoids substrings and hidden inputs", () => {
   assert.deepEqual(classifyFields([{ name: "hotel" }, { id: "scorecard" }, { type: "hidden", name: "phone" }]), []);
+  // Email, search and travel fields are not requests for a postal address or a name.
+  assert.deepEqual(classifyFields([{ id: "city_from" }, { name: "file_name" }, { placeholder: "Domain name" }, { name: "electricity" }]), []);
+  assert.deepEqual(classifyFields([{ placeholder: "Email address" }]).map((f) => f.label), ["Email address"]);
+  assert.equal(classifyFields([{ name: "firstName" }])[0].label, "Name");
+  assert.equal(classifyFields([{ id: "shipping-address" }])[0].label, "Postal address");
   assert.equal(classifyFields([{ type: "tel" }])[0].label, "Phone number");
   assert.equal(classifyFields([{ autocomplete: "cc-number" }])[0].label, "Payment / card details");
 });
@@ -34,6 +39,8 @@ test("field classification avoids substrings and hidden inputs", () => {
 test("blocked, failed and partial scans never receive a score", () => {
   assert.equal(responseState(403), "blocked");
   assert.equal(responseState(200, "Just a moment..."), "blocked");
+  assert.equal(responseState(200, "Shop", false, { "cf-mitigated": "challenge" }), "blocked");
+  assert.equal(responseState(200, "Security checklist for teams"), "complete");
   assert.equal(responseState(503), "failed");
   assert.equal(responseState(200, "", true), "partial");
   for (const scanStatus of ["blocked", "failed", "partial"]) {
@@ -42,46 +49,39 @@ test("blocked, failed and partial scans never receive a score", () => {
   assert.equal(scoreResult({ scanStatus: "complete", mode: "fast" }), null);
 });
 
-test("controlled browser visits exclude scanner reads and handle blocked pages", async () => {
-  const server = createServer((req, res) => {
-    if (req.url === "/frame") {
-      res.writeHead(200, { "content-type": "text/html", "set-cookie": "third=secret; Path=/; SameSite=None; Secure; Partitioned" });
-      return res.end("frame");
-    }
-    if (req.url === "/embedded") {
-      res.writeHead(200, { "content-type": "text/html" });
-      return res.end('<iframe src="http://localhost:' + server.address().port + '/frame"></iframe>');
-    }
-    if (req.url === "/blocked") {
-      res.writeHead(403, { "content-type": "text/html" });
-      return res.end("<title>Access denied</title>");
-    }
-    res.writeHead(200, { "content-type": "text/html", "set-cookie": "example=secret; Path=/" });
-    if (req.url === "/probe") return res.end("<title>Probe</title><script>void navigator.platform; void screen.width;</script>");
-    res.end('<title>Clean</title><input name="hotel"><input name="scorecard"><input type="hidden" name="phone"><input type="email">');
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = "http://127.0.0.1:" + server.address().port;
+test("the original Puppeteer scanner keeps working behind the network guard", async (t) => {
+  const site = await startFixture();
+  // Puppeteer has no per-visit certificate option here, so these pages use HTTP.
+  const scan = (path) => deepScan(site.url(path).replace("https:", "http:"), site.guardOptions);
   try {
-    const clean = await deepScan(base);
+    let clean;
+    try { clean = await scan("/clean"); } catch (err) {
+      if (/Could not find Chrome/i.test(err.message) && !process.env.REQUIRE_BROWSERS) return t.skip("Puppeteer's Chrome is not installed");
+      throw err;
+    }
     assert.equal(clean.scanStatus, "complete");
-    assert.deepEqual(clean.fingerprinting, []);
-    assert.deepEqual(clean.dataFromYou.map((f) => f.label), ["Email address"]);
-    assert.equal(clean.cookies.length, 1);
-    assert.equal("value" in clean.cookies[0], false);
-    const probe = await deepScan(base + "/probe");
-    assert.ok(probe.fingerprinting.includes("OS platform"));
-    assert.ok(probe.fingerprinting.includes("Screen resolution"));
-    const embedded = await deepScan(base + "/embedded");
-    assert.ok(embedded.cookies.some((c) => c.name === "third" && c.thirdParty));
-    const blocked = await deepScan(base + "/blocked");
+    assert.deepEqual([clean.fingerprinting, clean.cookies, clean.dataFromYou, clean.knownTrackers], [[], [], [], []]);
+    assert.equal(clean.privacyScore, 100);
+    assert.deepEqual((await scan("/one-api")).fingerprinting, ["OS platform"]);
+    assert.deepEqual((await scan("/forms")).dataFromYou.map((f) => f.label).sort(), ["Email address", "Payment / card details"]);
+    const blocked = await scan("/blocked");
     assert.equal(blocked.scanStatus, "blocked");
-    assert.equal(blocked.privacyScore, null);
-    assert.deepEqual(blocked.knownTrackers, []);
-    const fast = await scanUrl(base + "/blocked");
-    assert.equal(fast.scanStatus, "blocked");
-    assert.equal(fast.privacyScore, null);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
+    assert.deepEqual([blocked.privacyScore, blocked.knownTrackers, blocked.cookies], [null, null, null]);
+    await assert.rejects(scan("/redirect-metadata"), (err) => err.code === "prohibited_address");
+    assert.ok(!site.hits.some((h) => h.startsWith("169.254")));
+  } finally { await site.close(); }
+});
+
+test("the static scanner discloses its limits and follows redirects safely", async () => {
+  const site = await startFixture();
+  const options = { ...site.guardOptions, rejectUnauthorized: false };
+  try {
+    const page = await scanUrl(site.url("/analytics"), options);
+    assert.deepEqual([page.scanStatus, page.errorCode, page.privacyScore, page.fingerprinting], ["partial", "static_scan", null, null]);
+    assert.match(page.limitations, /cannot see/);
+    assert.equal(page.knownTrackers[0].owner, "Google");
+    const blocked = await scanUrl(site.url("/blocked"), options);
+    assert.deepEqual([blocked.scanStatus, blocked.privacyScore, blocked.knownTrackers], ["blocked", null, null]);
+    await assert.rejects(scanUrl(site.url("/redirect-private"), options), (err) => err.code === "prohibited_address");
+  } finally { await site.close(); }
 });

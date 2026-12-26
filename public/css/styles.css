@@ -255,3 +255,15 @@ body {
   .score-ring { width: 68px; height: 68px; }
   .card { padding: 1.1rem; }
 }
+
+[hidden] { display: none !important; }
+.controls { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem 1.4rem; }
+#browserSelect {
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .3rem .5rem;
+  font: inherit;
+}
+#browserSelect:disabled { opacity: .5; }

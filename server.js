@@ -1,81 +1,68 @@
 import express from "express";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { scanUrl, normalizeUrl } from "./scanner.js";
 import { deepScan } from "./deepscan.js";
+import { visitSite, toWebResult } from "./visit.js";
+import { BROWSERS, installedBrowsers } from "./browsers/index.js";
+import { assertScannableUrl, resolvePublic } from "./security/netguard.js";
+import { ERROR_REASONS } from "./status.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const app = express();
-const PORT = process.env.PORT || 3000;
+const MAX_ACTIVE_SCANS = Number(process.env.MAX_ACTIVE_SCANS) || 2;
 
-app.use(express.static(join(__dirname, "public")));
+export function createApp({ deep = deepScan, fast = scanUrl, visit = visitSite, check = resolvePublic } = {}) {
+  const app = express();
+  let active = 0;
+  app.disable("x-powered-by");
+  app.use(express.static(join(__dirname, "public")));
 
-/** Block requests that resolve to private / internal ranges (SSRF guard). */
-function isPrivateAddress(ip) {
-  if (isIP(ip) === 6) {
-    const l = ip.toLowerCase();
-    return l === "::1" || l.startsWith("fc") || l.startsWith("fd") || l.startsWith("fe80") || l.startsWith("::ffff:");
-  }
-  const p = ip.split(".").map(Number);
-  if (p.length !== 4 || p.some((n) => Number.isNaN(n))) return true;
-  const [a, b] = p;
-  return (
-    a === 0 || a === 10 || a === 127 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    a >= 224 // multicast/reserved
-  );
-}
-
-async function assertPublicHost(hostname) {
-  if (isIP(hostname)) {
-    if (isPrivateAddress(hostname)) throw new Error("Refusing to scan a private/internal address.");
-    return;
-  }
-  const lower = hostname.toLowerCase();
-  if (lower === "localhost" || lower.endsWith(".local") || lower.endsWith(".internal")) {
-    throw new Error("Refusing to scan a local/internal host.");
-  }
-  const records = await lookup(hostname, { all: true });
-  if (!records.length) throw new Error("Host did not resolve.");
-  if (records.some((r) => isPrivateAddress(r.address))) {
-    throw new Error("Host resolves to a private/internal address.");
-  }
-}
-
-app.get("/api/scan", async (req, res) => {
-  const started = Date.now();
-  // Deep (headless-browser) scan is the default; pass ?mode=fast for the quick static scan.
-  const deep = req.query.mode !== "fast";
-  try {
-    const url = normalizeUrl(req.query.url);
-    await assertPublicHost(url.hostname);
-    let result;
-    if (deep) {
-      try {
-        result = await deepScan(url.href);
-      } catch (err) {
-        // Headless browser failed (e.g. site blocked it) — fall back to the static scan.
-        result = await scanUrl(url.href);
-        result.mode = "fast";
-        result.degraded = `Deep scan failed (${err.message}); showing static-scan results.`;
-      }
-    } else {
-      result = await scanUrl(url.href);
-      result.mode = "fast";
+  // Without `browser` this is the original route: ?mode=fast is static, anything
+  // else is the Puppeteer deep scan. ?browser= selects a Playwright engine.
+  app.get("/api/scan", async (req, res) => {
+    const { browser, mode } = req.query;
+    if (browser !== undefined && !BROWSERS.includes(browser)) {
+      return res.status(400).json({ ok: false, error: `Unknown browser. Use one of: ${BROWSERS.join(", ")}` });
     }
-    if (result.tookMs == null) result.tookMs = Date.now() - started;
-    res.json({ ok: true, result });
-  } catch (err) {
-    res.status(400).json({ ok: false, error: err.message });
-  }
-});
+    if (active >= MAX_ACTIVE_SCANS) {
+      return res.status(429).set("Retry-After", "30").json({ ok: false, error: "The scanner is busy. Please try again shortly." });
+    }
+    active++;
+    const started = Date.now();
+    try {
+      const url = assertScannableUrl(normalizeUrl(req.query.url));
+      await check(url.hostname);
+      let result;
+      if (mode === "fast") {
+        result = await fast(url.href);
+      } else if (browser) {
+        result = toWebResult(await visit(url.href, { browser }));
+      } else {
+        try {
+          result = await deep(url.href);
+        } catch (err) {
+          // A refused address stays refused. Only browser trouble falls back.
+          if (ERROR_REASONS[err.code]) throw err;
+          result = await fast(url.href);
+          result.degraded = "The browser scan failed, so this is a static scan with limited visibility.";
+        }
+      }
+      result.tookMs ??= Date.now() - started;
+      result.statusReason = ERROR_REASONS[result.errorCode] || result.limitations || null;
+      res.json({ ok: true, result });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message, errorCode: err.code || null });
+    } finally {
+      active--;
+    }
+  });
 
-app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.get("/api/browsers", (_req, res) => res.json({ ok: true, supported: BROWSERS, installed: installedBrowsers() }));
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  return app;
+}
 
-app.listen(PORT, () => {
-  console.log(`Privacy Lens running on http://localhost:${PORT}`);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = process.env.PORT || 3000;
+  createApp().listen(port, () => console.log(`Privacy Lens running on http://localhost:${port}`));
+}
