@@ -2,6 +2,7 @@
 // address through a stub resolver, so the real address checks stay in force, and
 // approved connections are dialled to local servers. No test touches a real site.
 import http from "node:http";
+import net from "node:net";
 import https from "node:https";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -32,6 +33,7 @@ const PAGES = {
   "/redirect-private": { status: 302, headers: { location: "http://internal.example.net/admin" } },
   "/redirect-metadata": { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } },
   "/private-subresource": html('<img src="http://127.0.0.1/secret.png"><img src="https://internal.example.net/x.png"><img src="http://[::1]/x.png">'),
+  "/broken-host": html('<video src="https://broken.example.net/v.mp4"></video><img src="https://broken.example.org/p.png">'),
   "/unsupported-api": html("", "<script>navigator.getBattery&&navigator.getBattery();void navigator.deviceMemory</script>"),
   "/third-party-script": html("", '<script src="https://cdn.widgets.example.net/probe.js"></script>'),
   "/hang": "hang",
@@ -64,21 +66,24 @@ export async function startFixture() {
     if (path === "/" ) return send(PAGES["/analytics"]);
     return send(page || { status: 404, body: "not found" });
   };
-  const servers = [http.createServer(handler), https.createServer(tls, handler)];
+  // Accepts a connection and drops it before the TLS handshake finishes.
+  const dropper = net.createServer((c) => c.on("error", () => {}).once("data", () => c.destroy()));
+  const servers = [http.createServer(handler), https.createServer(tls, handler), dropper];
   await Promise.all(servers.map((s) => new Promise((r) => s.listen(0, "127.0.0.1", r))));
-  const [plain, secure] = servers.map((s) => s.address().port);
+  const [plain, secure, dropped] = servers.map((s) => s.address().port);
 
   return {
     hits,
     url: (path) => `https://${SITE}${path}`,
     guardOptions: {
       lookup: async (h) => {
-        if (h.startsWith("missing.")) return [];
+        if (h.includes("missing.")) return [];
+        if (h.startsWith("broken.")) return [{ address: "93.184.215.99" }];
         return [{ address: h.startsWith("internal.") ? "10.0.0.5" : "93.184.215.14" }];
       },
-      dial: (_ip, port) => ({ host: "127.0.0.1", port: port === 443 ? secure : plain }),
+      dial: (ip, port) => ({ host: "127.0.0.1", port: ip.endsWith(".99") ? dropped : port === 443 ? secure : plain }),
     },
     contextOptions: { ignoreHTTPSErrors: true },
-    close: () => Promise.all(servers.map((s) => { s.closeAllConnections(); return new Promise((r) => s.close(r)); })),
+    close: () => Promise.all(servers.map((s) => { s.closeAllConnections?.(); return new Promise((r) => s.close(r)); })),
   };
 }

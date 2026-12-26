@@ -48,6 +48,11 @@ export function runBrowserSuite(browser) {
         assert.equal(countTrackers(r.network.observations), 1);
         assert.equal(r.privacyScore, 95);
       });
+      await t.test("a host whose connection broke did not respond", async () => {
+        const r = await visit("/broken-host");
+        assert.equal(r.scanStatus, "complete");
+        assert.deepEqual(r.network.otherThirdPartyHosts, []);
+      });
       await t.test("a tracker name in a query string is not a tracker", async () => {
         const r = await visit("/tracker-in-query");
         assert.deepEqual(r.network.observations, []);

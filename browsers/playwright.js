@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import playwright from "playwright";
+import { browserEnv } from "./env.js";
 
 export const ENGINES = ["chromium", "firefox", "webkit"];
 
@@ -16,7 +17,7 @@ export function isInstalled(engine) {
 }
 
 function launchOptions(engine, proxy) {
-  const options = { headless: true, proxy: { server: proxy }, timeout: 30000 };
+  const options = { headless: true, proxy: { server: proxy }, timeout: 30000, env: browserEnv() };
   if (engine === "chromium") {
     // Chromium's sandbox cannot start as root. Keep it on everywhere else.
     options.chromiumSandbox = process.env.CHROMIUM_SANDBOX

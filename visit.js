@@ -31,7 +31,7 @@ function failureCode(err, hostCode) {
 
 export async function visitSite(input, options = {}) {
   const {
-    browser = "chromium", navigationTimeoutMs = 30000, observationMs = 5000,
+    browser = "chromium", navigationTimeoutMs = 30000, observationMs = 5000, totalTimeoutMs = 90000,
     guardOptions = {}, contextOptions = {}, maxBytes, adapter = getAdapter(browser),
   } = options;
   const url = assertScannableUrl(normalizeUrl(input), guardOptions.ports);
@@ -55,6 +55,8 @@ export async function visitSite(input, options = {}) {
 
   const guard = await startGuard({ ...guardOptions, ...(maxBytes ? { maxBytes } : {}) });
   let visit;
+  let expired = false;
+  const deadline = setTimeout(() => { expired = true; visit?.close().catch(() => {}); }, totalTimeoutMs);
   try {
     visit = await adapter.openVisit(browser, { proxy: guard.url, contextOptions, initScript: installSignalHooks });
     const { page, context } = visit;
@@ -78,7 +80,8 @@ export async function visitSite(input, options = {}) {
       // A refusal written by the guard is not a response from the site.
       const guarded = res.headers()[GUARD_HEADER];
       if (isMainNavigation(res.request())) main = { status: res.status(), headers: res.headers(), guarded };
-      if (!guarded) responses.push(res.url());
+      // WebKit announces a response with status 0 when the connection broke.
+      if (!guarded && res.status() > 0) responses.push(res.url());
     });
 
     let timedOut = false;
@@ -91,7 +94,7 @@ export async function visitSite(input, options = {}) {
     }
     if (main && !main.guarded && !guard.reached(mainHost)) main.guarded = guard.codeFor(mainHost) || "connection_error";
     if (navigationError || main?.guarded || (timedOut && !main)) {
-      const code = main?.guarded || failureCode(navigationError || { name: "TimeoutError", message: "" }, guard.codeFor(mainHost));
+      const code = expired ? "navigation_timeout" : main?.guarded || failureCode(navigationError || { name: "TimeoutError", message: "" }, guard.codeFor(mainHost));
       return finish(code === "not_html" ? "unsupported" : "failed", code);
     }
     // The same observation window for every site keeps visits comparable.
@@ -127,6 +130,7 @@ export async function visitSite(input, options = {}) {
     result.network = { ...observeNetwork(responses.filter((u) => guard.reached(hostOf(u))), finalUrl.hostname), requestCount, failedRequestCount, guardRefusals: guard.refusals() };
     const textLength = await within(page.evaluate(() => (document.body?.innerText || "").trim().length), 5000, "text").catch(() => null);
 
+    if (expired) throw new Error("visit expired");
     if (guard.limitExceeded) return finish("partial", "byte_limit");
     if (textLength !== null && looksLikeChallenge(textLength, page.frames().map((f) => f.url()))) return finish("partial", "challenge_suspected");
     if (state === "partial") return finish("partial", "navigation_timeout");
@@ -136,8 +140,11 @@ export async function visitSite(input, options = {}) {
     result.privacyScore = scoreResult(toWebResult(result));
     return result;
   } catch {
-    return finish("failed", "browser_error");
+    // A visit that broke midway is reported without its half-read evidence.
+    Object.assign(result, { network: null, cookies: null, signals: null, unsupportedSignals: null, forms: null, environment: null });
+    return finish("failed", expired ? "navigation_timeout" : "browser_error");
   } finally {
+    clearTimeout(deadline);
     await visit?.close().catch(() => {});
     await guard.close();
   }

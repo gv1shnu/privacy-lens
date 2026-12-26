@@ -1,4 +1,5 @@
 // The original Puppeteer scanner. It shares its collectors with visit.js.
+import { browserEnv } from "./browsers/env.js";
 import puppeteer from "puppeteer";
 import { normalizeUrl, classifyTrackers, scoreResult } from "./scanner.js";
 import { responseState, blockedCode } from "./status.js";
@@ -20,6 +21,7 @@ export async function deepScan(input, guardOptions = {}) {
   try {
     browser = await puppeteer.launch({
       headless: true,
+      env: browserEnv(),
       executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
       args: [
         `--proxy-server=${guard.url}`, "--proxy-bypass-list=<-loopback>",
