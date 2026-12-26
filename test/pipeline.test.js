@@ -8,7 +8,7 @@ import { createNameCheck, excludeSite, fetchTrancoList, isExcluded, normalizeDom
 import { checkRobots, collect, findOrigin } from "../pipeline/collect.js";
 import { exportDataset } from "../pipeline/export.js";
 import { validateDataset } from "../pipeline/validate.js";
-import { kaggleCli, publishDataset, releaseDataset, scrub } from "../pipeline/publish.js";
+import { kaggleCli, publishDataset, releaseDataset, scrub, updateDetails } from "../pipeline/publish.js";
 import { runPipeline } from "../pipeline/cli.js";
 import { openDatabase } from "../pipeline/db.js";
 import { addDays } from "../pipeline/ids.js";
@@ -288,6 +288,22 @@ test("making the dataset public needs its own switch and confirmation", async ()
   await assert.rejects(releaseDataset(config, { kaggle: kaggle.run, env: { KAGGLE_RELEASE_PUBLIC: "true" } }), /--confirm/);
   assert.equal(kaggle.state.calls.length, 0);
 });
+test("page details are sent after an upload and never change who can see the dataset", withDb(async (db) => {
+  const config = testConfig(), kaggle = fakeKaggle(), dir = tempDir();
+  config.kaggle.owner = "someone";
+  await oneDay(db, config, { kaggle, publish: true, create: true, dir });
+  const [sent] = kaggle.state.details;
+  assert.deepEqual([sent.isPrivate, sent.cover, sent.expectedUpdateFrequency], [true, true, "daily"]);
+  assert.equal(sent.resources.length, 9);
+  for (const r of sent.resources) assert.ok(r.description && (r.schema?.fields ?? []).every((f) => f.description), r.path);
+  kaggle.state.isPrivate = false;
+  assert.equal((await updateDetails(config, { dir, kaggle: kaggle.run, env: LIVE })).visibility, "public");
+  assert.deepEqual([kaggle.state.details[1].isPrivate, kaggle.state.details[1].cover], [false, false]);
+  await assert.rejects(updateDetails(config, { dir, kaggle: kaggle.run, env: {} }), /PUBLISH_ENABLED/);
+  const unclear = (args) => (args.includes("--update") ? kaggle.run(args) : writeFileSync(join(args.at(-1), "dataset-metadata.json"), "{}"));
+  await assert.rejects(updateDetails(config, { dir, kaggle: async (a) => unclear(a), env: LIVE }), /did not say/);
+  assert.equal(kaggle.state.details.length, 2);
+}));
 test("error text is cleaned of credentials", () => {
   const env = { DATABASE_URL: "postgres://u:p@h/db", KAGGLE_API_TOKEN: "secret-token" };
   assert.equal(scrub("a postgres://u:p@h/db b secret-token c KGAT_zzz", env), "a [hidden] b [hidden] c [hidden]");

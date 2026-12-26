@@ -16,6 +16,10 @@ on:
         description: Create the private Kaggle dataset (first upload only)
         type: boolean
         default: false
+      details:
+        description: Only update the text and cover image on Kaggle
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,20 +63,30 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: "true"
       - name: Install browsers
+        if: ${{ !inputs.details }}
         run: npx playwright install --with-deps ${PIPELINE_BROWSERS//,/ }
       - name: Allow Chromium's sandbox
+        if: ${{ !inputs.details }}
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install the Kaggle CLI
         run: pip install kaggle==2.2.6
 
       # The Kaggle token is not present while websites are being visited.
       - name: Discover, scan, export and validate
+        if: ${{ !inputs.details }}
         run: npm run pipeline -- run --minutes 75
 
       - name: Publish to Kaggle
-        if: github.event_name == 'schedule' || inputs.publish
+        if: github.event_name == 'schedule' || (inputs.publish && !inputs.details)
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           PUBLISH_ENABLED: ${{ vars.PUBLISH_ENABLED }}
           CREATE: ${{ inputs.create && '--create' || '' }}
         run: npm run pipeline -- publish --publish $CREATE
+
+      - name: Update the Kaggle page
+        if: ${{ inputs.details }}
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          PUBLISH_ENABLED: ${{ vars.PUBLISH_ENABLED }}
+        run: npm run pipeline -- details

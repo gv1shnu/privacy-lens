@@ -10,7 +10,7 @@ import { selectSites, enqueueManual, excludeSite } from "./discovery.js";
 import { collect } from "./collect.js";
 import { EXPORT_DIR, exportDataset } from "./export.js";
 import { validateDataset } from "./validate.js";
-import { publishDataset, releaseDataset, scrub } from "./publish.js";
+import { publishDataset, releaseDataset, scrub, updateDetails } from "./publish.js";
 
 const HELP = `Usage: npm run pipeline -- <command> [options]
 
@@ -23,6 +23,8 @@ const HELP = `Usage: npm run pipeline -- <command> [options]
   validate                          Check exports/kaggle.
   publish [--publish] [--create]    Upload to Kaggle. A dry run unless --publish is given
                                     and PUBLISH_ENABLED=true. --create makes a private dataset.
+  details                           Update the text, column descriptions and cover image on
+                                    Kaggle. Needs PUBLISH_ENABLED=true. Uploads no data.
   run [--publish] [--create]        discover, scan, export, validate and publish.
   exclude <domain>                  Never visit a site again.
   status                            Show the queue and recent runs.
@@ -139,6 +141,11 @@ async function main() {
         break;
       }
       case "publish": print(await publishDataset(db, config, { publish: values.publish, create: values.create, log })); break;
+      case "details": {
+        await exportDataset(db, config);
+        print(await updateDetails(config, { cover: true }));
+        break;
+      }
       case "run": print(await runPipeline(db, config, { publish: values.publish, create: values.create, minutes: Number(values.minutes) || 60 })); break;
       case "exclude": need(); print(`${await excludeSite(db, args[0])} will not be visited again.`); break;
       case "status":

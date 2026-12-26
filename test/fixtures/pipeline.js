@@ -1,5 +1,5 @@
 // Shared pieces for the pipeline tests: a database, a small config and a fake visit.
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../pipeline/config.js";
@@ -62,12 +62,20 @@ export const offline = {
 
 /** Stands in for the Kaggle CLI and remembers what was uploaded. */
 export function fakeKaggle({ exists = false, version = 0 } = {}) {
-  const state = { exists, version, uploads: [], calls: [], failNext: null, dieAfterUpload: false };
+  const state = { exists, version, uploads: [], calls: [], failNext: null, dieAfterUpload: false, isPrivate: true, details: [] };
   const run = async (args) => {
     state.calls.push(args);
     if (args[1] === "status") {
       if (!state.exists) throw new Error("403 Client Error: Forbidden");
       return JSON.stringify({ status: "ready", current_version_number: state.version });
+    }
+    if (args[1] === "metadata") {
+      const folder = args[args.indexOf("-p") + 1], file = join(folder, "dataset-metadata.json");
+      if (!args.includes("--update")) return writeFileSync(file, JSON.stringify({ info: { datasetId: 1, ...(state.isPrivate ? { isPrivate: true } : {}) } }));
+      const sent = JSON.parse(readFileSync(file, "utf8"));
+      state.isPrivate = sent.isPrivate || false; // what the real program does
+      state.details.push({ ...sent, cover: existsSync(join(folder, "dataset-cover-image.png")) });
+      return "ok";
     }
     if (state.failNext) { const m = state.failNext; state.failNext = null; throw new Error(m); }
     state.exists = true;
