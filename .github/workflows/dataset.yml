@@ -5,7 +5,11 @@ name: Dataset
 # PUBLISH_ENABLED is also "true". See "Scheduled publishing" in the README.
 on:
   schedule:
-    - cron: "30 3 * * *" # 09:00 in India
+    # GitHub starts these late and sometimes skips one, so there are two chances a
+    # day, away from the busy full and half hours. When the first one worked, the
+    # second finds nothing new and uploads nothing.
+    - cron: "17 3 * * *" # 08:47 in India
+    - cron: "47 6 * * *" # 12:17 in India
   workflow_dispatch:
     inputs:
       publish:

@@ -157,8 +157,8 @@ Kaggle, the run is marked `awaiting_review`, and the report is kept in the `runs
 
 ## Scheduled publishing
 
-`.github/workflows/dataset.yml` can run daily at 09:00 in India. It does nothing on the schedule
-until you turn it on.
+`.github/workflows/dataset.yml` can run daily at 08:47 in India, with a second try at 12:17 in
+case GitHub skipped the first. It does nothing on the schedule until you turn it on.
 
 1. Create a PostgreSQL database. Add its address as the repository **secret** `DATABASE_URL`.
 2. On Kaggle, create an API token. Add it as the **secret** `KAGGLE_API_TOKEN`.
