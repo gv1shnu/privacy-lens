@@ -1,5 +1,12 @@
 # Privacy Lens
 
+![Node.js](https://img.shields.io/badge/node.js-22.12%2B-5FA04E)
+![Express](https://img.shields.io/badge/express-4-404040)
+![Browsers](https://img.shields.io/badge/browsers-Puppeteer%20%2B%20Playwright-2EAD33)
+![PostgreSQL](https://img.shields.io/badge/postgres-PGlite-4169E1)
+![Docker](https://img.shields.io/badge/docker-ready-2496ED)
+![Dataset](https://img.shields.io/badge/dataset-Kaggle-20BEFF)
+
 Enter a website and see what one browser visit observed: third-party services, cookies,
 browser features that scripts used, and the personal details its forms ask for.
 
