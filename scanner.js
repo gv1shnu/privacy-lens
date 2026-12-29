@@ -1,5 +1,4 @@
-import * as cheerio from "cheerio";
-import { classifyFields } from "./fields.js";
+import { Worker } from "node:worker_threads";
 import { observeNetwork } from "./collectors/network.js";
 import { responseState, blockedCode } from "./status.js";
 import { safeFetch } from "./security/netguard.js";
@@ -9,6 +8,7 @@ export { trackerDb } from "./collectors/network.js";
 export { responseState } from "./status.js";
 
 const FETCH_TIMEOUT_MS = 12000;
+const PARSE_TIMEOUT_MS = 8000;
 const MAX_BYTES = 4 * 1024 * 1024; // 4MB cap
 
 /** Normalize user input into a proper URL. */
@@ -21,41 +21,16 @@ export function normalizeUrl(input) {
   return u;
 }
 
-/** Pull every external resource URL referenced in the HTML. */
-function extractResourceHosts($, pageUrl) {
-  const urls = new Set();
-  const add = (val) => {
-    if (!val) return;
-    try {
-      const u = new URL(val, pageUrl);
-      if (u.protocol !== "http:" && u.protocol !== "https:") return; // skip data:, blob:, mailto:, etc.
-      if (!u.hostname) return;
-      urls.add(u.href);
-    } catch { /* ignore malformed */ }
-  };
-  $("script[src]").each((_, el) => add($(el).attr("src")));
-  $("img[src]").each((_, el) => add($(el).attr("src")));
-  $("iframe[src]").each((_, el) => add($(el).attr("src")));
-  $('link[rel="stylesheet"][href], link[rel="preload"][href], link[rel="modulepreload"][href], link[rel="preconnect"][href]').each((_, el) => add($(el).attr("href")));
-  $("source[src]").each((_, el) => add($(el).attr("src")));
-  return [...urls];
-}
-
-/** Detect forms and the kinds of personal data they ask FROM the user. */
-function extractDataFromYou($) {
-  // Static HTML cannot establish computed visibility. Exclude obvious hidden fields.
-  const fields = [];
-  $("input, textarea, select").each((_, el) => {
-    const node = $(el);
-    if (node.is("[hidden], [disabled], [inert]") || node.parents("[hidden], [inert]").length ||
-        /display\s*:\s*none|visibility\s*:\s*hidden/i.test(node.attr("style") || "")) return;
-    fields.push({
-      type: node.attr("type"), name: node.attr("name"), id: node.attr("id"),
-      autocomplete: node.attr("autocomplete"), placeholder: node.attr("placeholder"),
-      label: node.attr("id") ? $("label").filter((_, l) => $(l).attr("for") === node.attr("id")).text() : node.closest("label").text(),
-    });
+/** Read the HTML in a separate thread, so a page built to be slow cannot freeze the server. */
+function readPage(html, pageUrl, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./static-page.js", import.meta.url), { workerData: { html, pageUrl }, env: {} });
+    const fail = () => reject(Object.assign(new Error("The page is too complex to read."), { code: "page_too_complex" }));
+    const timer = setTimeout(() => { fail(); worker.terminate(); }, timeoutMs);
+    worker.once("message", resolve);
+    worker.once("error", fail);
+    worker.once("exit", () => { clearTimeout(timer); fail(); });
   });
-  return classifyFields(fields);
 }
 
 /** Classify observed resource URLs, grouped the way the web interface shows them. */
@@ -79,7 +54,7 @@ function parseCookies(headers) {
 
 /**
  * A rough heuristic (higher = fewer matched tracking providers). It is versioned
- * as SCORE_VERSION and explained in the README. Only complete browser visits get one.
+ * as SCORE_VERSION and explained in docs/dataset-methodology.md. Only complete browser visits get one.
  */
 export function scoreResult(r) {
   if (r.scanStatus !== "complete" || r.mode !== "deep") return null;
@@ -105,13 +80,13 @@ export async function scanUrl(input, guardOptions = {}) {
   }
   const finalUrl = new URL(res.url);
   const html = res.body.toString("utf8");
-  const $ = cheerio.load(html);
-  const state = responseState(res.status, $("title").first().text(), false, res.headers);
+  const page = await readPage(html, finalUrl.href, guardOptions.parseTimeoutMs ?? PARSE_TIMEOUT_MS);
+  const state = responseState(res.status, page.title, false, res.headers);
   // Static HTML never shows everything, so its best possible outcome is partial.
   const scanStatus = state === "complete" ? "partial" : state;
   const usable = scanStatus === "partial";
 
-  const resourceUrls = usable ? extractResourceHosts($, finalUrl.href) : null;
+  const resourceUrls = usable ? page.resourceUrls : null;
   const { knownTrackers, otherThirdParty } = usable
     ? classifyTrackers(resourceUrls, finalUrl.hostname) : { knownTrackers: null, otherThirdParty: null };
 
@@ -132,7 +107,7 @@ export async function scanUrl(input, guardOptions = {}) {
     limitations: "A static scan reads the first HTML only. It cannot see script activity, rendered forms or whether a field is visible.",
     knownTrackers, otherThirdParty,
     cookies: usable ? parseCookies(res.headers) : null,
-    dataFromYou: usable ? extractDataFromYou($) : null,
+    dataFromYou: usable ? page.dataFromYou : null,
     fingerprinting: null,
     inlineSignals,
     resourceCount: resourceUrls?.length ?? null,

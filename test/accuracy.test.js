@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { rootDomain, isThirdParty, matchesTracker } from "../domains.js";
 import { classifyFields } from "../fields.js";
 import { classifyTrackers, responseState, scoreResult, scanUrl } from "../scanner.js";
@@ -89,4 +90,19 @@ test("the static scanner discloses its limits and follows redirects safely", asy
     assert.deepEqual([blocked.scanStatus, blocked.privacyScore, blocked.knownTrackers], ["blocked", null, null]);
     await assert.rejects(scanUrl(site.url("/redirect-private"), options), (err) => err.code === "prohibited_address");
   } finally { await site.close(); }
+});
+
+test("a page built to be slow is given up on without freezing the server", async () => {
+  const server = http.createServer((_req, res) => res.end("<div>".repeat(80000))).listen(0);
+  await new Promise((r) => server.once("listening", r));
+  let ticks = 0;
+  const clock = setInterval(() => ticks++, 50);
+  try {
+    await assert.rejects(scanUrl("http://slow.example/", {
+      lookup: async () => [{ address: "8.8.8.8" }],
+      dial: () => ({ host: "127.0.0.1", port: server.address().port }),
+      parseTimeoutMs: 1000,
+    }), (err) => err.code === "page_too_complex");
+    assert.ok(ticks >= 5, `the server answered other work only ${ticks} times`);
+  } finally { clearInterval(clock); server.close(); }
 });

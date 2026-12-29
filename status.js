@@ -47,6 +47,7 @@ export const ERROR_REASONS = {
   navigation_timeout: "The page did not finish loading in time.",
   nearly_empty_page: "The page showed almost no text. The site may have sent the scanner a stand-in instead of its real page.",
   not_html: "The address did not return a web page.",
+  page_too_complex: "The page's HTML took too long to read.",
   prohibited_address: "The site led to a non-public network address.",
   prohibited_port: "The site led to a port the scanner does not allow.",
   rate_limited: "The site limited the request rate (HTTP 429).",
