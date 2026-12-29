@@ -92,4 +92,4 @@ installed are skipped.
 
 ## Licence
 
-The dataset is under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+The code is under the [MIT licence](LICENSE). The dataset is under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
