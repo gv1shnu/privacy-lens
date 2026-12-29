@@ -2,7 +2,7 @@ name: Dataset
 
 # Nothing runs on the schedule until the repository variable
 # DATASET_SCHEDULE_ENABLED is "true". Nothing is uploaded to Kaggle until
-# PUBLISH_ENABLED is also "true". See "Scheduled publishing" in the README.
+# PUBLISH_ENABLED is also "true". See "Scheduled publishing" in docs/dataset-pipeline.md.
 on:
   schedule:
     # GitHub starts these late and sometimes skips one, so there are two chances a
